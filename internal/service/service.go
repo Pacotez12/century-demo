@@ -1,0 +1,787 @@
+package service
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Pacotez12/century-demo/internal/cm"
+)
+
+type Client interface {
+	Snapshot(context.Context) (map[string]any, error)
+	Set(context.Context, string, map[string]json.RawMessage) error
+	Close() error
+}
+type CMClient interface {
+	Client
+	SyncClock(context.Context, time.Time) error
+	ClearPeople(context.Context) error
+	TestAlarm(context.Context, time.Duration) error
+}
+
+type AlarmTestResult struct {
+	Restored bool
+}
+
+type BeepOffError struct {
+	Message string
+}
+
+func (e *BeepOffError) Error() string { return e.Message }
+
+type GateClient interface{ Client }
+type ADBClient interface {
+	Snapshot(context.Context) (map[string]any, error)
+	SetNetwork(context.Context, map[string]any) error
+	Restart(context.Context) error
+	Close() error
+}
+
+type Service struct {
+	cm             CMClient
+	gate           GateClient
+	adb            ADBClient
+	inventory      *Inventory
+	mu             sync.Mutex
+	config         map[string]any
+	ip             string
+	backupDir      string
+	inventoryPause time.Duration
+	verifyWait     time.Duration
+}
+type ConnectResult struct {
+	Config     map[string]any `json:"config"`
+	BackupFile string         `json:"backup_file"`
+	Warnings   []string       `json:"warnings,omitempty"`
+	Device     map[string]any `json:"device,omitempty"`
+	CMError    error          `json:"-"`
+}
+type FieldResult struct {
+	Field     string `json:"field"`
+	Requested any    `json:"requested"`
+	Actual    any    `json:"actual"`
+	OK        bool   `json:"ok"`
+	Message   string `json:"message,omitempty"`
+}
+type UpdateResult struct {
+	Results []FieldResult  `json:"results"`
+	Config  map[string]any `json:"config"`
+}
+type DiffEntry struct {
+	Field     string `json:"field"`
+	Current   any    `json:"current"`
+	Requested any    `json:"requested"`
+}
+type ImportResult struct {
+	Diff   []DiffEntry    `json:"diff"`
+	Config map[string]any `json:"config"`
+}
+
+func New(cm CMClient, gate GateClient, adb ADBClient) *Service {
+	return &Service{cm: cm, gate: gate, adb: adb, inventoryPause: 300 * time.Millisecond, verifyWait: time.Second}
+}
+
+func (s *Service) SetInventory(inventory *Inventory) { s.inventory = inventory }
+
+func (s *Service) StartInventory() error {
+	if s.inventory == nil {
+		return errors.New("inventario no configurado")
+	}
+	return s.inventory.Start()
+}
+
+func (s *Service) StopInventory() error {
+	if s.inventory == nil {
+		return nil
+	}
+	return s.inventory.Stop()
+}
+
+func (s *Service) InventoryList() ([]InventoryItem, error) {
+	if s.inventory == nil {
+		return nil, errors.New("inventario no configurado")
+	}
+	return s.inventory.List(), nil
+}
+
+func (s *Service) InventoryState() (running, paused bool, items []InventoryItem, err error) {
+	if s.inventory == nil {
+		return false, false, nil, errors.New("inventario no configurado")
+	}
+	return s.inventory.Running(), s.inventory.Paused(), s.inventory.List(), nil
+}
+
+func (s *Service) ClearInventory() error {
+	if s.inventory == nil {
+		return errors.New("inventario no configurado")
+	}
+	s.inventory.Clear()
+	return nil
+}
+
+func NewWithBackupDir(cm CMClient, gate GateClient, adb ADBClient, dir string) *Service {
+	s := New(cm, gate, adb)
+	s.backupDir = dir
+	return s
+}
+
+// ErrNotCentury indica que la IP responde pero no habla como una Century.
+var ErrNotCentury = errors.New("la IP responde pero no parece una Century")
+
+func (s *Service) Connect(ctx context.Context, ip string) (ConnectResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cm == nil || s.gate == nil {
+		return ConnectResult{}, errors.New("no hay clientes de comunicación configurados. reiniciá la demo")
+	}
+	warnings := []string{}
+	var cmCfg map[string]any
+	var cmErr error
+	err := s.withCMOperation(ctx, func() error {
+		var err error
+		cmCfg, err = s.cm.Snapshot(ctx)
+		return err
+	})
+	if err != nil {
+		cmErr = err
+		warnings = append(warnings, fmt.Sprintf("No pude leer toda la configuración TCP. Revisá la conexión CM: %v.", err))
+	}
+	gateCfg, err := s.gate.Snapshot(ctx)
+	if err != nil && cmErr != nil {
+		return ConnectResult{}, fmt.Errorf("%w: %s no responde ni por el puerto de configuración ni por la API web", ErrNotCentury, ip)
+	}
+	if err != nil {
+		warnings = append(warnings, fmt.Sprintf("No pude leer toda la configuración HTTP. Revisá la API del lector: %v.", err))
+	}
+	config := mergeMaps(cmCfg, gateCfg)
+	if s.adb != nil {
+		network, e := s.adb.Snapshot(ctx)
+		if e == nil {
+			config["network"] = network
+		} else {
+			config["network"] = nil
+			warnings = append(warnings, "No pude leer la red por ADB. Podés continuar, pero la red no quedó respaldada.")
+		}
+	} else {
+		config["network"] = nil
+		warnings = append(warnings, "ADB no está disponible. Podés continuar, pero la red no quedó respaldada.")
+	}
+	s.config, s.ip = config, ip
+	backupName := ip
+	if network, ok := config["network"].(map[string]any); ok {
+		if mac, ok := network["mac"].(string); ok && strings.TrimSpace(mac) != "" {
+			backupName = mac
+		}
+	}
+	file, err := saveBackup(config, backupName, s.backupDir)
+	if err != nil {
+		return ConnectResult{}, fmt.Errorf("conecté el equipo pero no pude guardar el respaldo. revisá permisos de tu carpeta de configuración: %w", err)
+	}
+	return ConnectResult{Config: cloneMap(config), BackupFile: file, Warnings: warnings, Device: map[string]any{"ip": ip}, CMError: cmErr}, nil
+}
+
+func (s *Service) Disconnect() error {
+	_ = s.StopInventory()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cm != nil {
+		_ = s.cm.Close()
+	}
+	if s.gate != nil {
+		_ = s.gate.Close()
+	}
+	if s.adb != nil {
+		_ = s.adb.Close()
+	}
+	s.config = nil
+	s.ip = ""
+	return nil
+}
+func (s *Service) Config() (map[string]any, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.config == nil {
+		return nil, errors.New("no hay un equipo conectado. conectá primero una Century")
+	}
+	return cloneMap(s.config), nil
+}
+
+// DiscoveryInfo exposes identity only for the device this service currently owns.
+func (s *Service) DiscoveryInfo(ip string) (name, version string, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ip != ip || s.config == nil {
+		return "", "", false
+	}
+	device, _ := s.config["device"].(map[string]any)
+	name, _ = device["name"].(string)
+	version, _ = device["version"].(string)
+	return name, version, name != "" || version != ""
+}
+
+func (s *Service) ConnectedIP() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ip
+}
+
+func (s *Service) Update(ctx context.Context, group string, raw json.RawMessage) (UpdateResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.config == nil {
+		return UpdateResult{}, errors.New("no hay un equipo conectado. conectá primero una Century")
+	}
+	var fields map[string]json.RawMessage
+	verifyFields := map[string]json.RawMessage{}
+	if group == "antennas" {
+		full, err := mergeAntennaPatch(s.config[group], raw)
+		if err != nil {
+			return UpdateResult{}, err
+		}
+		fields = map[string]json.RawMessage{"antennas": full}
+		verifyFields["antennas"] = raw
+	} else if err := json.Unmarshal(raw, &fields); err != nil || len(fields) == 0 {
+		return UpdateResult{}, errors.New("la configuración enviada no es un objeto válido. enviá al menos un campo")
+	} else {
+		verifyFields = fields
+	}
+	current, _ := s.config[group].(map[string]any)
+	merged := deepMergedFields(current, fields)
+	if group == "antennas" {
+		merged = fields
+	}
+	targets := s.clientsFor(group, merged)
+	if len(targets) == 0 {
+		return UpdateResult{}, fmt.Errorf("el grupo %q no está disponible. revisá la configuración solicitada", group)
+	}
+	for client, fields := range targets {
+		apply := func() error {
+			if err := client.Set(ctx, group, fields); err != nil {
+				return fmt.Errorf("no pude aplicar %s. revisá los valores y reintentá: %w", group, err)
+			}
+			attempts := 1
+			if client == s.gate && group == "rf" && fields["rfid"] != nil {
+				attempts = 4
+			}
+			for attempt := 0; attempt < attempts; attempt++ {
+				after, err := client.Snapshot(ctx)
+				if err != nil {
+					return fmt.Errorf("apliqué %s pero no pude verificarlo. volvé a leer el equipo: %w", group, err)
+				}
+				if v, ok := after[group]; ok {
+					s.config[group] = mergeValue(s.config[group], v)
+				}
+				if v, ok := after[group]; ok && requestedMatches(group, verifyFields, v) {
+					break
+				}
+				if attempt+1 < attempts && s.verifyWait > 0 {
+					timer := time.NewTimer(s.verifyWait)
+					select {
+					case <-timer.C:
+					case <-ctx.Done():
+						if !timer.Stop() {
+							<-timer.C
+						}
+						return ctx.Err()
+					}
+				}
+			}
+			return nil
+		}
+		var err error
+		if client == s.cm {
+			err = s.withCMOperation(ctx, apply)
+		} else {
+			err = apply()
+		}
+		if err != nil {
+			return UpdateResult{}, err
+		}
+	}
+	actual, _ := s.config[group].(map[string]any)
+	actualValue := s.config[group]
+	results := make([]FieldResult, 0, len(fields))
+	for k, want := range fields {
+		var requested any
+		_ = json.Unmarshal(want, &requested)
+		var got any
+		if actual != nil {
+			got = actual[k]
+		} else if group == "antennas" && k == "antennas" {
+			got = actualValue
+		}
+		ok := requestedMatchesValue(k, requested, got)
+		message := ""
+		if group == "sound" && k == "volume" && !ok {
+			message = "El equipo no aceptó este valor."
+		}
+		results = append(results, FieldResult{Field: k, Requested: requested, Actual: got, OK: ok, Message: message})
+	}
+	config := cloneMap(actual)
+	if config == nil && group == "antennas" {
+		config = map[string]any{"antennas": actualValue}
+	}
+	return UpdateResult{Results: results, Config: config}, nil
+}
+
+func (s *Service) SetNetwork(ctx context.Context, cfg map[string]any) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.adb == nil {
+		return errors.New("ADB no está disponible. conectá un equipo con ADB habilitado")
+	}
+	if err := validateNetwork(cfg); err != nil {
+		return err
+	}
+	return s.adb.SetNetwork(ctx, cfg)
+}
+func (s *Service) Restart(ctx context.Context) error {
+	if s.adb == nil {
+		return errors.New("ADB no está disponible. conectá un equipo con ADB habilitado")
+	}
+	return s.adb.Restart(ctx)
+}
+func (s *Service) SyncClock(ctx context.Context) error {
+	if s.cm == nil {
+		return errors.New("no hay un equipo conectado. conectá primero una Century")
+	}
+	return s.withCMOperation(ctx, func() error { return s.cm.SyncClock(ctx, time.Now()) })
+}
+func (s *Service) ClearPeople(ctx context.Context) error {
+	if s.cm == nil {
+		return errors.New("no hay un equipo conectado. conectá primero una Century")
+	}
+	return s.withCMOperation(ctx, func() error { return s.cm.ClearPeople(ctx) })
+}
+func (s *Service) TestAlarm(ctx context.Context, forceBeep bool) (AlarmTestResult, error) {
+	if s.cm == nil {
+		return AlarmTestResult{}, errors.New("no hay un equipo conectado. conectá primero una Century")
+	}
+	result := AlarmTestResult{}
+	err := s.withCMOperation(ctx, func() error {
+		config, err := s.cm.Snapshot(ctx)
+		if err != nil {
+			return fmt.Errorf("no pude leer Beep y luz antes de probar la alarma: %w", err)
+		}
+		beep, err := beepFromSnapshot(config)
+		if err != nil {
+			return err
+		}
+		if beep.Mode != 2 {
+			return s.cm.TestAlarm(ctx, 2*time.Second)
+		}
+		if !forceBeep {
+			return &BeepOffError{Message: "Beep y luz está apagado: la alarma no va a sonar. Prendelo solo para la prueba."}
+		}
+
+		original := beep
+		return func() (operationErr error) {
+			defer func() {
+				restoreErr := s.restoreBeep(ctx, original)
+				if restoreErr != nil {
+					operationErr = fmt.Errorf("No pude volver a apagar Beep y luz. Apagalo en Sonido y alarma. Detalle: %w", restoreErr)
+					return
+				}
+				result.Restored = true
+			}()
+
+			beep.Mode = 1
+			if err := s.setBeep(ctx, beep); err != nil {
+				return fmt.Errorf("no pude prender Beep y luz para la prueba: %w", err)
+			}
+			return s.cm.TestAlarm(ctx, 2*time.Second)
+		}()
+	})
+	return result, err
+}
+
+func beepFromSnapshot(config map[string]any) (cm.BeepLight, error) {
+	sound, ok := config["sound"].(map[string]any)
+	if !ok {
+		return cm.BeepLight{}, errors.New("no pude leer Beep y luz antes de probar la alarma")
+	}
+	raw, ok := sound["beep"]
+	if !ok || raw == nil {
+		return cm.BeepLight{}, errors.New("no pude leer Beep y luz antes de probar la alarma")
+	}
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return cm.BeepLight{}, fmt.Errorf("no pude leer Beep y luz antes de probar la alarma: %w", err)
+	}
+	var beep cm.BeepLight
+	if err := json.Unmarshal(b, &beep); err != nil {
+		return cm.BeepLight{}, fmt.Errorf("no pude leer Beep y luz antes de probar la alarma: %w", err)
+	}
+	return beep, nil
+}
+
+func (s *Service) setBeep(ctx context.Context, beep cm.BeepLight) error {
+	raw, err := json.Marshal(beep)
+	if err != nil {
+		return err
+	}
+	return s.cm.Set(ctx, "sound", map[string]json.RawMessage{"beep": raw})
+}
+
+func (s *Service) restoreBeep(ctx context.Context, beep cm.BeepLight) error {
+	if err := s.setBeep(ctx, beep); err != nil {
+		return err
+	}
+	config, err := s.cm.Snapshot(ctx)
+	if err != nil {
+		return err
+	}
+	actual, err := beepFromSnapshot(config)
+	if err != nil {
+		return err
+	}
+	if actual != beep {
+		return fmt.Errorf("el equipo informó %#v en vez de %#v", actual, beep)
+	}
+	return nil
+}
+
+func (s *Service) withCMOperation(ctx context.Context, operation func() error) error {
+	if s.inventory == nil || !s.inventory.Running() {
+		return operation()
+	}
+	if err := s.inventory.Stop(); err != nil {
+		return fmt.Errorf("no pude detener el inventario antes de usar CM: %w", err)
+	}
+	s.inventory.setPaused(true)
+	if s.inventoryPause > 0 {
+		timer := time.NewTimer(s.inventoryPause)
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			if !timer.Stop() {
+				<-timer.C
+			}
+			_ = s.inventory.Start()
+			s.inventory.setPaused(false)
+			return ctx.Err()
+		}
+	}
+	opErr := operation()
+	startErr := s.inventory.Start()
+	if startErr != nil {
+		s.inventory.setPaused(false)
+		if opErr != nil {
+			return errors.Join(opErr, fmt.Errorf("el inventario quedó detenido: no pude volver a suscribirlo: %w", startErr))
+		}
+		return fmt.Errorf("el inventario quedó detenido: no pude volver a suscribirlo: %w", startErr)
+	}
+	s.inventory.setPaused(false)
+	return opErr
+}
+
+func (s *Service) Export() ([]byte, error) {
+	c, e := s.Config()
+	if e != nil {
+		return nil, e
+	}
+	return json.MarshalIndent(c, "", "  ")
+}
+func (s *Service) Import(ctx context.Context, raw json.RawMessage, apply bool) (ImportResult, error) {
+	var requested map[string]any
+	if e := json.Unmarshal(raw, &requested); e != nil {
+		return ImportResult{}, errors.New("el archivo no contiene JSON válido. elegí un respaldo de Century")
+	}
+	current, e := s.Config()
+	if e != nil {
+		return ImportResult{}, e
+	}
+	diff := diffMaps(current, requested)
+	if apply {
+		for group, v := range requested {
+			b, _ := json.Marshal(v)
+			if _, e := s.Update(ctx, group, b); e != nil {
+				return ImportResult{}, e
+			}
+		}
+	}
+	c, _ := s.Config()
+	return ImportResult{Diff: diff, Config: c}, nil
+}
+
+func (s *Service) clientsFor(group string, fields map[string]json.RawMessage) map[Client]map[string]json.RawMessage {
+	result := map[Client]map[string]json.RawMessage{}
+	add := func(c Client, keys ...string) {
+		if c == nil {
+			return
+		}
+		out := map[string]json.RawMessage{}
+		for _, k := range keys {
+			if v, ok := fields[k]; ok {
+				out[k] = v
+			}
+		}
+		if len(out) > 0 {
+			result[c] = out
+		}
+	}
+	switch group {
+	case "antennas", "sound", "device":
+		add(s.cm, keys(fields)...)
+	case "rf":
+		add(s.cm, "rssi_filter")
+		add(s.gate, "rfid")
+	case "operation":
+		add(s.cm, "work_mode", "union_alarm_mode", "standalone", "match_list_type", "alarm_compare", "alarm_unit", "infrared_inputs", "infrared_relay_mode", "people")
+		add(s.gate, "people_traffic", "heartbeat_interval", "whitelist_duration", "check_whitelist_enable", "check_whitelist", "security_default_alarm")
+	default:
+		add(s.gate, keys(fields)...)
+	}
+	return result
+}
+
+func keys(m map[string]json.RawMessage) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}
+func validateNetwork(c map[string]any) error {
+	method, _ := c["method"].(string)
+	if method != "manual" && method != "dhcp" && method != "auto" {
+		return errors.New("método de red inválido. elegí manual o dhcp")
+	}
+	if method != "manual" {
+		return nil
+	}
+	ip, _ := c["ip"].(string)
+	gw, _ := c["gateway"].(string)
+	prefix, ok := c["prefix"].(float64)
+	if !ok {
+		if n, yes := c["prefix"].(int); yes {
+			prefix = float64(n)
+		}
+	}
+	a, e := netip.ParseAddr(ip)
+	if e != nil || !a.Is4() {
+		return errors.New("IP IPv4 inválida. revisá la dirección")
+	}
+	g, e := netip.ParseAddr(gw)
+	if e != nil || !g.Is4() {
+		return errors.New("gateway IPv4 inválido. revisá la dirección")
+	}
+	if prefix < 1 || prefix > 30 {
+		return errors.New("prefijo inválido. usá un valor entre 1 y 30")
+	}
+	if !netip.PrefixFrom(a, int(prefix)).Masked().Contains(g) {
+		return errors.New("el gateway no pertenece a la red de la IP. revisá IP y prefijo")
+	}
+	return nil
+}
+func saveBackup(config map[string]any, name, injectedDir string) (string, error) {
+	dir := injectedDir
+	var e error
+	if dir == "" {
+		dir, e = os.UserConfigDir()
+		if e != nil {
+			return "", e
+		}
+		dir = filepath.Join(dir, "century-demo", "respaldos")
+	}
+	if e = os.MkdirAll(dir, 0700); e != nil {
+		return "", e
+	}
+	name = strings.ReplaceAll(strings.ReplaceAll(name, ":", ""), " ", "") + "-" + time.Now().Format("20060102-150405") + ".json"
+	path := filepath.Join(dir, name)
+	b, e := json.MarshalIndent(config, "", "  ")
+	if e == nil {
+		e = os.WriteFile(path, b, 0600)
+	}
+	return path, e
+}
+func mergeMaps(a, b map[string]any) map[string]any {
+	r := cloneMap(a)
+	for k, v := range b {
+		if left, ok := r[k].(map[string]any); ok {
+			if right, ok := v.(map[string]any); ok {
+				r[k] = mergeMaps(left, right)
+				continue
+			}
+		}
+		r[k] = v
+	}
+	return r
+}
+
+func mergeValue(a, b any) any {
+	var left, right any
+	if raw, err := json.Marshal(a); err != nil || json.Unmarshal(raw, &left) != nil {
+		return b
+	}
+	if raw, err := json.Marshal(b); err != nil || json.Unmarshal(raw, &right) != nil {
+		return b
+	}
+	return deepMergeAny(left, right)
+}
+
+func deepMergeAny(a, b any) any {
+	left, lok := a.(map[string]any)
+	right, rok := b.(map[string]any)
+	if !lok || !rok {
+		return b
+	}
+	result := cloneMap(left)
+	for key, value := range right {
+		if old, ok := result[key]; ok {
+			result[key] = deepMergeAny(old, value)
+		} else {
+			result[key] = value
+		}
+	}
+	return result
+}
+
+func deepMergedFields(current map[string]any, fields map[string]json.RawMessage) map[string]json.RawMessage {
+	result := map[string]json.RawMessage{}
+	for key, patch := range fields {
+		var value any
+		_ = json.Unmarshal(patch, &value)
+		if base, ok := current[key]; ok {
+			value = mergeValue(base, value)
+		}
+		result[key], _ = json.Marshal(value)
+	}
+	return result
+}
+
+func mergeAntennaPatch(current any, raw json.RawMessage) (json.RawMessage, error) {
+	var existing []map[string]any
+	b, _ := json.Marshal(current)
+	if err := json.Unmarshal(b, &existing); err != nil || len(existing) != 8 {
+		return nil, errors.New("no se puede actualizar antenas: el GET previo no devolvió exactamente 8 antenas; no se escribió nada")
+	}
+	// La UI manda {"antennas":[...]}; también se acepta el array solo.
+	var wrapped struct {
+		Antennas json.RawMessage `json:"antennas"`
+	}
+	if json.Unmarshal(raw, &wrapped) == nil && len(wrapped.Antennas) > 0 {
+		raw = wrapped.Antennas
+	}
+	var patches []map[string]any
+	if err := json.Unmarshal(raw, &patches); err != nil || len(patches) == 0 {
+		return nil, errors.New("las antenas deben enviarse como un array no vacío")
+	}
+	indexed := false
+	for _, patch := range patches {
+		if _, ok := patch["port"]; ok {
+			indexed = true
+			break
+		}
+	}
+	if !indexed && len(patches) != 8 {
+		return nil, errors.New("un array parcial de antenas debe indicar port (1..8) en cada elemento")
+	}
+	for i, patch := range patches {
+		index := i
+		if port, ok := patch["port"]; ok {
+			p, ok := port.(float64)
+			if !ok || p < 1 || p > 8 || p != float64(int(p)) {
+				return nil, errors.New("port de antena inválido; debe estar entre 1 y 8")
+			}
+			index = int(p) - 1
+		}
+		for key, value := range patch {
+			if key != "port" {
+				existing[index][key] = value
+			}
+		}
+	}
+	allOff := true
+	for _, antenna := range existing {
+		if enabled, ok := antenna["enabled"].(bool); ok && enabled {
+			allOff = false
+			break
+		}
+	}
+	if allOff {
+		return nil, errors.New("no se pueden apagar todas las antenas")
+	}
+	return json.Marshal(existing)
+}
+
+func requestedMatches(group string, fields map[string]json.RawMessage, actual any) bool {
+	if group == "antennas" {
+		var patches, got []map[string]any
+		b, _ := json.Marshal(actual)
+		if json.Unmarshal(fields["antennas"], &patches) != nil || json.Unmarshal(b, &got) != nil || len(got) != 8 {
+			return false
+		}
+		for i, patch := range patches {
+			index := i
+			if port, ok := patch["port"].(float64); ok {
+				index = int(port) - 1
+			}
+			for key, want := range patch {
+				if key != "port" && !jsonEqual(want, got[index][key]) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	return requestedMatchesValueMap(fields, actual)
+}
+
+func requestedMatchesValueMap(fields map[string]json.RawMessage, actual any) bool {
+	values, _ := actual.(map[string]any)
+	for key, raw := range fields {
+		var want any
+		if json.Unmarshal(raw, &want) != nil || !requestedMatchesValue(key, want, values[key]) {
+			return false
+		}
+	}
+	return true
+}
+
+func requestedMatchesValue(_ string, requested, actual any) bool {
+	wantMap, wok := requested.(map[string]any)
+	gotMap, gok := actual.(map[string]any)
+	if wok && gok {
+		for key, want := range wantMap {
+			if !requestedMatchesValue(key, want, gotMap[key]) {
+				return false
+			}
+		}
+		return true
+	}
+	return jsonEqual(requested, actual)
+}
+func cloneMap(in map[string]any) map[string]any {
+	r := map[string]any{}
+	for k, v := range in {
+		r[k] = v
+	}
+	return r
+}
+func jsonEqual(a, b any) bool {
+	x, _ := json.Marshal(a)
+	y, _ := json.Marshal(b)
+	return string(x) == string(y)
+}
+func diffMaps(a, b map[string]any) []DiffEntry {
+	r := []DiffEntry{}
+	for g, v := range b {
+		am, _ := a[g].(map[string]any)
+		bm, _ := v.(map[string]any)
+		for k, w := range bm {
+			if !jsonEqual(am[k], w) {
+				r = append(r, DiffEntry{g + "." + k, am[k], w})
+			}
+		}
+	}
+	return r
+}

@@ -1,0 +1,821 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Century Demo</title>
+<style>
+:root {
+  --bg: #0f1115;
+  --panel: #161a20;
+  --panel-2: #1b2028;
+  --line: #262c35;
+  --tx: #e6e9ee;
+  --mut: #8b94a3;
+  --acc: #3b82f6;
+  --acc-hover: #2563eb;
+  --ok: #22c55e;
+  --warn: #f59e0b;
+  --bad: #ef4444;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--tx);
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+.app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+.top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 14px;
+}
+.ver { color: var(--mut); font-weight: 400; font-size: 12px; }
+.sp { flex: 1; }
+.conn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--mut);
+  font-size: 12.5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #101318;
+  border: 1px solid var(--line);
+}
+.conn.on { color: var(--tx); border-color: #1f3a29; }
+.conn.on svg { color: var(--ok); }
+.lang-seg {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  background: #0b0d11;
+}
+.lang-seg button {
+  border: 0;
+  background: transparent;
+  color: var(--mut);
+  padding: 5px 9px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out);
+}
+.lang-seg button.on {
+  background: var(--panel-2);
+  color: var(--tx);
+}
+.wrap {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+nav {
+  width: 210px;
+  flex: none;
+  border-right: 1px solid var(--line);
+  padding: 12px 10px;
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+nav button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  padding: 8px 10px;
+  border-radius: 6px;
+  color: var(--mut);
+  cursor: pointer;
+  font: inherit;
+  transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out), transform 140ms var(--ease-out);
+}
+nav button:active { transform: scale(0.98); }
+nav button.on {
+  background: #1f2937;
+  color: var(--tx);
+  font-weight: 500;
+}
+nav svg { width: 16px; height: 16px; flex: none; }
+main {
+  flex: 1;
+  min-width: 0;
+  padding: 20px 26px 32px;
+  max-width: 1360px;
+}
+.scr { display: none; }
+.scr.on { display: block; }
+h2 { font-size: 17px; margin: 0 0 4px; font-weight: 600; letter-spacing: -0.01em; }
+.sub { color: var(--mut); margin: 0 0 16px; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
+.btn {
+  border: 1px solid var(--line);
+  background: #1d222a;
+  color: var(--tx);
+  padding: 7px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  font: inherit;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  white-space: nowrap;
+  transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), transform 140ms var(--ease-out);
+}
+.btn:active { transform: scale(0.97); }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+.btn.pri { background: var(--acc); border-color: var(--acc); color: #fff; }
+.btn.on { background: #1f2937; border-color: var(--acc); color: #fff; }
+.btn.danger { border-color: #5b2323; color: #fca5a5; background: #1b1214; }
+.btn svg { width: 14px; height: 14px; flex: none; }
+@media (hover: hover) and (pointer: fine) {
+  nav button:hover:not(.on) { background: #1d222a; color: var(--tx); }
+  .btn:hover:not(:disabled) { background: #262c36; }
+  .btn.pri:hover:not(:disabled) { background: var(--acc-hover); border-color: var(--acc-hover); }
+  .btn.danger:hover:not(:disabled) { background: #2b1619; border-color: #7f2f2f; }
+}
+input, select {
+  background: #0b0d11;
+  border: 1px solid var(--line);
+  color: var(--tx);
+  border-radius: 6px;
+  padding: 6px 9px;
+  font: inherit;
+  min-height: 32px;
+}
+input:focus, select:focus {
+  outline: 2px solid rgba(59, 130, 246, 0.35);
+  border-color: var(--acc);
+}
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; font-variant-numeric: tabular-nums; }
+.num { font-variant-numeric: tabular-nums; }
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 16px;
+  margin-bottom: 14px;
+}
+.card.flush { padding: 0; overflow-x: auto; }
+.card h3 { margin: 0 0 12px; font-size: 13.5px; font-weight: 600; }
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px 18px;
+}
+.f label { display: block; color: var(--mut); margin-bottom: 5px; font-size: 12px; }
+.f input, .f select { width: 100%; }
+.f .ro {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--tx);
+}
+.hint { font-size: 11px; color: var(--mut); margin-top: 3px; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th {
+  text-align: left;
+  color: var(--mut);
+  font-weight: 500;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+  font-size: 12px;
+}
+td {
+  padding: 8px 12px;
+  border-bottom: 1px solid #1c2129;
+  white-space: nowrap;
+}
+tr:last-child td { border-bottom: 0; }
+.tag { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
+.tag.ok { color: var(--ok); }
+.tag.warn { color: var(--warn); }
+.tag.bad { color: var(--bad); }
+.tag svg { width: 13px; height: 13px; }
+.sw {
+  width: 34px;
+  height: 19px;
+  border-radius: 10px;
+  background: #374151;
+  position: relative;
+  display: inline-block;
+  vertical-align: middle;
+  border: 0;
+  cursor: pointer;
+  padding: 0;
+  transition: background-color 160ms var(--ease-out);
+}
+.sw.on { background: var(--acc); }
+.sw::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 160ms var(--ease-out);
+}
+.sw.on::after { transform: translateX(15px); }
+.bar {
+  height: 6px;
+  background: #1f2937;
+  border-radius: 3px;
+  width: 80px;
+  display: inline-block;
+  vertical-align: middle;
+  margin-right: 8px;
+  overflow: hidden;
+}
+.bar i { display: block; height: 100%; background: var(--acc); border-radius: 3px; }
+.note {
+  border-left: 3px solid var(--warn);
+  background: #1f1a10;
+  padding: 10px 12px;
+  border-radius: 4px;
+  color: #fcd34d;
+  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.banner {
+  padding: 10px 12px;
+  border-radius: 6px;
+  margin-bottom: 14px;
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.banner.on { display: flex; }
+.banner.err { background: #261316; border: 1px solid #5b2323; color: #fca5a5; }
+.banner.ok { background: #112217; border: 1px solid #1f4b2d; color: #86efac; }
+.banner.info { background: #131c2b; border: 1px solid #263c5e; color: #93c5fd; }
+.foot { display: flex; gap: 10px; justify-content: flex-end; padding-top: 4px; flex-wrap: wrap; }
+.kpi { display: flex; gap: 28px; margin-bottom: 14px; flex-wrap: wrap; }
+.kpi div b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+.kpi div span { color: var(--mut); font-size: 12px; }
+.res td:last-child, .res th:last-child { text-align: right; }
+.empty { color: var(--mut); padding: 18px 12px; text-align: center; }
+
+/* Modal */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(5, 7, 10, 0.72);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 50;
+}
+.backdrop.on { display: flex; }
+.modal {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  width: 100%;
+  max-width: 440px;
+  padding: 18px 20px;
+  transform: scale(1);
+  opacity: 1;
+  transition: transform 180ms var(--ease-out), opacity 180ms var(--ease-out);
+}
+.modal h3 { margin: 0 0 8px; font-size: 15px; }
+.modal p { margin: 0 0 12px; color: var(--mut); }
+.modal input { width: 100%; margin-bottom: 12px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8v8M12 8v8M17 8v8"/></svg>
+      <span data-i18n="app_title"></span>
+      <span class="ver" id="appVer"></span>
+    </div>
+    <span class="sp"></span>
+    <span class="conn" id="connStatus">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="4"/></svg>
+      <span id="connText"></span>
+    </span>
+    <div class="lang-seg" role="group">
+      <button type="button" id="btnLangEs" data-lang="es" data-i18n="lang_es"></button>
+      <button type="button" id="btnLangEn" data-lang="en" data-i18n="lang_en"></button>
+    </div>
+    <button type="button" class="btn" id="btnDisconnect" style="display:none" data-i18n="btn_disconnect"></button>
+  </header>
+
+  <div class="wrap">
+    <nav id="nav"></nav>
+    <main>
+      <div class="banner" id="globalBanner"><span id="bannerMsg"></span><button type="button" class="btn" id="bannerClose" data-i18n="btn_close"></button></div>
+
+      <!-- 1. Equipos -->
+      <section class="scr on" data-s="devices">
+        <h2 data-i18n="dev_title"></h2>
+        <p class="sub" data-i18n="dev_sub"></p>
+        <div class="row">
+          <button type="button" class="btn pri" id="btnSearch">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <span data-i18n="dev_search"></span>
+          </button>
+          <span style="color:var(--mut)" data-i18n="dev_manual_ip"></span>
+          <input class="mono" id="manualIp" value="10.10.60.13" style="width:148px">
+          <input class="mono" id="manualPort" value="20058" type="number" style="width:84px">
+          <button type="button" class="btn" id="btnManualConnect" data-i18n="btn_connect"></button>
+        </div>
+        <div class="note" id="devStuckPanel" style="display:none;margin-bottom:14px">
+          <div id="devStuckMsg" style="margin-bottom:10px"></div>
+          <div class="row" style="margin-bottom:0">
+            <button type="button" class="btn danger" id="btnDevStuckRestart" data-i18n="dev_restart_btn"></button>
+          </div>
+        </div>
+        <div class="note" id="devClockPanel" style="display:none;margin-bottom:14px">
+          <div style="margin-bottom:10px" data-i18n="dev_clock_behind"></div>
+          <div class="row" style="margin-bottom:0">
+            <button type="button" class="btn" id="btnDevSyncClock" data-i18n="dev_sync_clock_btn"></button>
+          </div>
+        </div>
+        <div class="card flush">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="dev_col_name"></th>
+                <th data-i18n="dev_col_version"></th>
+                <th data-i18n="dev_col_ip"></th>
+                <th data-i18n="dev_col_mac"></th>
+                <th data-i18n="dev_col_iface"></th>
+                <th data-i18n="dev_col_state"></th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="discoverBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 2. Inventario -->
+      <section class="scr" data-s="inventory">
+        <h2 data-i18n="inv_title"></h2>
+        <p class="sub" data-i18n="inv_sub"></p>
+        <div class="row">
+          <button type="button" class="btn pri" id="btnInvToggle" data-i18n="inv_start"></button>
+          <span class="tag" id="invStatus"></span>
+          <button type="button" class="btn" id="btnInvClear" data-i18n="inv_clear"></button>
+          <button type="button" class="btn" id="btnInvExport" data-i18n="inv_export"></button>
+          <button type="button" class="btn" id="btnPeopleClear" data-i18n="inv_clear_people"></button>
+          <span class="sp"></span>
+          <input id="invFilter" data-i18n-ph="inv_filter" style="width:210px">
+        </div>
+        <div class="kpi">
+          <div><b id="kpiTags">0</b><span data-i18n="inv_kpi_tags"></span></div>
+          <div><b id="kpiReads">0</b><span data-i18n="inv_kpi_reads"></span></div>
+          <div><b id="kpiPeople">0 / 0</b><span data-i18n="inv_kpi_people"></span></div>
+        </div>
+        <div class="card flush">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="inv_col_epc"></th>
+                <th data-i18n="inv_col_ant"></th>
+                <th data-i18n="inv_col_reads"></th>
+                <th data-i18n="inv_col_rssi"></th>
+                <th data-i18n="inv_col_first"></th>
+                <th data-i18n="inv_col_last"></th>
+              </tr>
+            </thead>
+            <tbody id="invBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 3. Antenas -->
+      <section class="scr" data-s="antennas">
+        <h2 data-i18n="ant_title"></h2>
+        <p class="sub" data-i18n="ant_sub"></p>
+        <div class="card flush">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="ant_col_port"></th>
+                <th data-i18n="ant_col_enabled"></th>
+                <th data-i18n="ant_col_power"></th>
+                <th data-i18n="ant_col_dwell"></th>
+              </tr>
+            </thead>
+            <tbody id="antBody"></tbody>
+          </table>
+        </div>
+        <div id="res_antennas"></div>
+        <div class="foot">
+          <button type="button" class="btn" id="btnTogglePorts58" data-i18n="ant_show_5_8"></button>
+          <span class="sp"></span>
+          <button type="button" class="btn" id="btnAntRead" data-i18n="btn_read_device"></button>
+          <button type="button" class="btn pri" id="btnAntApply" data-i18n="btn_apply"></button>
+        </div>
+      </section>
+
+      <!-- 4. Radio -->
+      <section class="scr" data-s="rf">
+        <h2 data-i18n="rf_title"></h2>
+        <p class="sub" data-i18n="rf_sub"></p>
+        <div class="card grid">
+          <div class="f">
+            <label data-i18n="rf_band"></label>
+            <select id="rf_freq_band">
+              <option value="1" data-i18n="rf_band_1"></option>
+              <option value="2" data-i18n="rf_band_2"></option>
+              <option value="3" data-i18n="rf_band_3"></option>
+            </select>
+          </div>
+          <div class="f">
+            <label data-i18n="rf_inv_mode"></label>
+            <select id="rf_inventory_mode">
+              <option value="0" data-i18n="rf_inv_0"></option>
+              <option value="1" data-i18n="rf_inv_1"></option>
+              <option value="2" data-i18n="rf_inv_2"></option>
+            </select>
+          </div>
+          <div class="f">
+            <label data-i18n="rf_session"></label>
+            <select id="rf_session_value">
+              <option value="0">S0</option>
+              <option value="1">S1</option>
+              <option value="2">S2</option>
+              <option value="3">S3</option>
+            </select>
+          </div>
+          <div class="f">
+            <label data-i18n="rf_target_value"></label>
+            <select id="rf_target_value">
+              <option value="0" data-i18n="rf_target_a"></option>
+              <option value="1" data-i18n="rf_target_b"></option>
+            </select>
+          </div>
+          <div class="f">
+            <label data-i18n="rf_target_state"></label>
+            <input type="number" id="rf_target_state">
+          </div>
+          <div class="f">
+            <label data-i18n="rf_rssi_enabled"></label>
+            <button type="button" class="sw" id="rf_rssi_enabled" aria-pressed="false"></button>
+          </div>
+          <div class="f">
+            <label data-i18n="rf_rssi_threshold"></label>
+            <input type="number" step="0.5" id="rf_rssi_threshold">
+          </div>
+        </div>
+        <div id="res_rf"></div>
+        <div class="foot">
+          <button type="button" class="btn pri" id="btnRfApply" data-i18n="btn_apply"></button>
+        </div>
+      </section>
+
+      <!-- 5. Funcionamiento -->
+      <section class="scr" data-s="operation">
+        <h2 data-i18n="op_title"></h2>
+        <p class="sub" data-i18n="op_sub"></p>
+        <div class="card grid">
+          <div class="f">
+            <label data-i18n="op_work_mode"></label>
+            <select id="op_work_mode">
+              <option value="0" data-i18n="op_work_auto"></option>
+              <option value="1" data-i18n="op_work_ir"></option>
+            </select>
+          </div>
+          <div class="f">
+            <label data-i18n="op_ir_relay"></label>
+            <select id="op_infrared_relay_mode">
+              <option value="0" data-i18n="op_mode_0"></option>
+              <option value="1" data-i18n="op_mode_1"></option>
+              <option value="2" data-i18n="op_mode_2"></option>
+            </select>
+          </div>
+          <div class="f">
+            <label data-i18n="op_standalone"></label>
+            <button type="button" class="sw" id="op_standalone" aria-pressed="false"></button>
+          </div>
+          <div class="f">
+            <label data-i18n="op_ir_inputs"></label>
+            <span class="ro mono" id="op_infrared_inputs">-</span>
+          </div>
+          <div class="f">
+            <label data-i18n="op_union_alarm"></label>
+            <button type="button" class="sw" id="op_union_alarm_mode" aria-pressed="false"></button>
+          </div>
+          <div class="f">
+            <label data-i18n="op_match_list"></label>
+            <input type="number" id="op_match_list_type">
+          </div>
+          <div class="f">
+            <label data-i18n="op_alarm_compare"></label>
+            <input type="number" id="op_alarm_compare">
+          </div>
+          <div class="f">
+            <label data-i18n="op_alarm_unit"></label>
+            <input type="number" id="op_alarm_unit">
+          </div>
+          <div class="f">
+            <label data-i18n="op_heartbeat"></label>
+            <input type="number" id="op_heartbeat_interval">
+          </div>
+        </div>
+        <div id="res_operation"></div>
+        <div class="foot">
+          <button type="button" class="btn pri" id="btnOpApply" data-i18n="btn_apply"></button>
+        </div>
+      </section>
+
+      <!-- 6. Sonido y alarma -->
+      <section class="scr" data-s="sound">
+        <h2 data-i18n="snd_title"></h2>
+        <p class="sub" data-i18n="snd_sub"></p>
+        <div class="card grid">
+          <div class="f">
+            <label data-i18n="snd_beep_mode"></label>
+            <select id="snd_beep_mode">
+              <option value="0" data-i18n="snd_beep_0"></option>
+              <option value="1" data-i18n="snd_beep_1"></option>
+              <option value="2" data-i18n="snd_beep_2"></option>
+            </select>
+            <div class="hint" id="snd_beep_off_note" style="display:none" data-i18n="snd_beep_off_note"></div>
+          </div>
+          <div class="f">
+            <label data-i18n="snd_volume"></label>
+            <select id="snd_volume">
+              <option value="0">0</option>
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+            </select>
+          </div>
+          <div class="f">
+            <label data-i18n="snd_active_tick"></label>
+            <input type="number" id="snd_active_tick">
+            <div class="hint" data-i18n="undocumented_hint"></div>
+          </div>
+          <div class="f">
+            <label data-i18n="snd_active_time"></label>
+            <input type="number" id="snd_active_time">
+            <div class="hint" data-i18n="undocumented_hint"></div>
+          </div>
+          <div class="f">
+            <label data-i18n="snd_stop_tick"></label>
+            <input type="number" id="snd_stop_tick">
+            <div class="hint" data-i18n="undocumented_hint"></div>
+          </div>
+          <div class="f">
+            <label data-i18n="snd_relay_alarm"></label>
+            <span class="ro mono" id="snd_relay_alarm">-</span>
+          </div>
+          <div class="f">
+            <label data-i18n="snd_default_alarm"></label>
+            <input type="number" id="snd_default_alarm">
+          </div>
+        </div>
+        <div class="row">
+          <button type="button" class="btn" id="btnTestAlarm">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+            <span data-i18n="snd_test_alarm"></span>
+          </button>
+        </div>
+        <div class="note" id="alarmForcePanel" style="display:none;margin-bottom:14px">
+          <div style="margin-bottom:10px" data-i18n="snd_force_beep_msg"></div>
+          <div class="row" style="margin-bottom:0">
+            <button type="button" class="btn pri" id="btnAlarmForce" data-i18n="snd_force_beep_btn"></button>
+            <button type="button" class="btn" id="btnAlarmForceCancel" data-i18n="btn_cancel"></button>
+          </div>
+        </div>
+        <div id="res_sound"></div>
+        <div class="foot">
+          <button type="button" class="btn pri" id="btnSndApply" data-i18n="btn_apply"></button>
+        </div>
+      </section>
+
+      <!-- 7. Listas -->
+      <section class="scr" data-s="lists">
+        <h2 data-i18n="lst_title"></h2>
+        <p class="sub" data-i18n="lst_sub"></p>
+        <div class="row">
+          <button type="button" class="btn on" id="tabWhitelist"></button>
+          <button type="button" class="btn" id="tabBlacklist"></button>
+          <span class="sp"></span>
+          <input type="file" id="listCsvFile" accept=".csv,text/csv" style="display:none">
+          <button type="button" class="btn" id="btnListImport" data-i18n="lst_import_csv"></button>
+          <button type="button" class="btn" id="btnListExport" data-i18n="lst_export_csv"></button>
+        </div>
+        <div class="row">
+          <input class="mono" id="newListEpc" data-i18n-ph="lst_epc_placeholder" style="width:240px">
+          <input type="number" id="newListAnt" value="1" min="1" max="8" style="width:76px">
+          <button type="button" class="btn" id="btnAddEpc" data-i18n="lst_add_epc"></button>
+        </div>
+        <div class="card flush">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="lst_col_epc"></th>
+                <th data-i18n="lst_col_ant"></th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="listBody"></tbody>
+          </table>
+        </div>
+        <div class="card grid">
+          <div class="f">
+            <label data-i18n="lst_work_mode"></label>
+            <input type="number" id="lst_epc_list_work_mode">
+          </div>
+          <div class="f">
+            <label data-i18n="lst_check_enable"></label>
+            <button type="button" class="sw" id="lst_check_enable" aria-pressed="false"></button>
+          </div>
+          <div class="f">
+            <label data-i18n="lst_check_count"></label>
+            <input type="number" id="lst_check_count">
+          </div>
+          <div class="f">
+            <label data-i18n="lst_check_time"></label>
+            <input type="number" id="lst_check_time">
+          </div>
+          <div class="f">
+            <label data-i18n="lst_duration"></label>
+            <input type="number" id="lst_duration">
+          </div>
+        </div>
+        <div id="res_lists"></div>
+        <div class="foot">
+          <button type="button" class="btn pri" id="btnLstApply" data-i18n="btn_apply"></button>
+        </div>
+      </section>
+
+      <!-- 8. Integraciones -->
+      <section class="scr" data-s="integrations">
+        <h2 data-i18n="int_title"></h2>
+        <p class="sub" data-i18n="int_sub"></p>
+        <div class="card">
+          <h3 data-i18n="int_report_card"></h3>
+          <div class="grid">
+            <div class="f"><label data-i18n="int_enabled"></label><button type="button" class="sw" id="int_rep_enable"></button></div>
+            <div class="f"><label data-i18n="int_server_ip"></label><input class="mono" id="int_rep_ip"></div>
+            <div class="f"><label data-i18n="int_port"></label><input type="number" id="int_rep_port"></div>
+            <div class="f"><label data-i18n="int_token"></label><input class="mono" id="int_rep_token"></div>
+            <div class="f"><label data-i18n="int_interval"></label><input type="number" id="int_rep_interval"></div>
+            <div class="f"><label data-i18n="int_conn_timeout"></label><input type="number" id="int_rep_ct"></div>
+            <div class="f"><label data-i18n="int_read_timeout"></label><input type="number" id="int_rep_rt"></div>
+          </div>
+        </div>
+        <div class="card">
+          <h3 data-i18n="int_role_card"></h3>
+          <div class="grid">
+            <div class="f">
+              <label data-i18n="int_role"></label>
+              <select id="int_wm_role">
+                <option value="1" data-i18n="int_role_master"></option>
+                <option value="0" data-i18n="int_role_slave"></option>
+              </select>
+            </div>
+            <div class="f"><label data-i18n="int_master_ip"></label><input class="mono" id="int_wm_master"></div>
+            <div class="f"><label data-i18n="int_conn_timeout"></label><input type="number" id="int_wm_ct"></div>
+            <div class="f"><label data-i18n="int_read_timeout"></label><input type="number" id="int_wm_rt"></div>
+          </div>
+        </div>
+        <div class="card">
+          <h3 data-i18n="int_cluster_card"></h3>
+          <div class="grid">
+            <div class="f"><label data-i18n="int_enabled"></label><button type="button" class="sw" id="int_cl_enable"></button></div>
+            <div class="f"><label data-i18n="int_role"></label><input type="number" id="int_cl_role"></div>
+            <div class="f"><label data-i18n="int_listen_port"></label><input type="number" id="int_cl_port"></div>
+            <div class="f"><label data-i18n="int_gate_number"></label><input type="number" id="int_cl_gate"></div>
+          </div>
+        </div>
+        <div class="card">
+          <h3 data-i18n="int_sec_card"></h3>
+          <div class="grid">
+            <div class="f"><label data-i18n="int_enabled"></label><button type="button" class="sw" id="int_sec_enable"></button></div>
+            <div class="f"><label data-i18n="int_server_ip"></label><input class="mono" id="int_sec_ip"></div>
+            <div class="f"><label data-i18n="int_port"></label><input type="number" id="int_sec_port"></div>
+          </div>
+        </div>
+        <div class="card">
+          <h3 data-i18n="int_sec_backup_card"></h3>
+          <div class="grid">
+            <div class="f"><label data-i18n="int_enabled"></label><button type="button" class="sw" id="int_secb_enable"></button></div>
+            <div class="f"><label data-i18n="int_server_ip"></label><input class="mono" id="int_secb_ip"></div>
+            <div class="f"><label data-i18n="int_port"></label><input type="number" id="int_secb_port"></div>
+          </div>
+        </div>
+        <div id="res_integrations"></div>
+        <div class="foot">
+          <button type="button" class="btn pri" id="btnIntApply" data-i18n="btn_apply"></button>
+        </div>
+      </section>
+
+      <!-- 9. Equipo -->
+      <section class="scr" data-s="device">
+        <h2 data-i18n="eq_title"></h2>
+        <p class="sub" data-i18n="eq_sub"></p>
+        <div class="note" id="clockWarnNote" style="display:none"></div>
+        <div class="card grid">
+          <div class="f"><label data-i18n="eq_name"></label><input id="eq_name"></div>
+          <div class="f"><label data-i18n="eq_code"></label><input id="eq_code"></div>
+          <div class="f"><label data-i18n="eq_wh_code"></label><input id="eq_wh_code"></div>
+          <div class="f"><label data-i18n="eq_version"></label><span class="ro mono" id="eq_version">-</span></div>
+          <div class="f"><label data-i18n="eq_address"></label><span class="ro mono" id="eq_address">-</span></div>
+          <div class="f">
+            <label data-i18n="eq_clock"></label>
+            <div class="row" style="margin:0">
+              <span class="ro mono" id="eq_clock">-</span>
+              <button type="button" class="btn" id="btnSyncClock" data-i18n="eq_sync_clock"></button>
+            </div>
+          </div>
+        </div>
+        <div id="res_device"></div>
+        <div class="foot" style="margin-bottom:14px">
+          <button type="button" class="btn pri" id="btnEqApply" data-i18n="btn_apply"></button>
+        </div>
+
+        <div class="card">
+          <h3 data-i18n="eq_net_card"></h3>
+          <div class="grid">
+            <div class="f">
+              <label data-i18n="eq_net_method"></label>
+              <select id="net_method">
+                <option value="manual" data-i18n="eq_net_manual"></option>
+                <option value="dhcp" data-i18n="eq_net_dhcp"></option>
+              </select>
+            </div>
+            <div class="f"><label data-i18n="eq_net_ip_prefix"></label><input class="mono" id="net_ip_prefix"></div>
+            <div class="f"><label data-i18n="eq_net_gw"></label><input class="mono" id="net_gw"></div>
+            <div class="f"><label data-i18n="eq_net_dns"></label><input class="mono" id="net_dns"></div>
+            <div class="f"><label data-i18n="eq_net_mac"></label><span class="ro mono" id="net_mac">-</span></div>
+          </div>
+          <div class="foot" style="margin-top:12px">
+            <button type="button" class="btn danger" id="btnChangeIp" data-i18n="dev_change_ip"></button>
+          </div>
+        </div>
+
+        <div id="importPreviewBox" class="card" style="display:none"></div>
+        <input type="file" id="importCfgFile" accept=".json,application/json" style="display:none">
+        <div class="foot">
+          <button type="button" class="btn" id="btnExportCfg" data-i18n="eq_export_cfg"></button>
+          <button type="button" class="btn" id="btnImportCfg" data-i18n="eq_import_cfg"></button>
+          <button type="button" class="btn danger" id="btnRestart" data-i18n="eq_restart"></button>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- Modal -->
+<div class="backdrop" id="modalBackdrop">
+  <div class="modal" role="dialog" aria-modal="true">
+    <h3 id="modalTitle"></h3>
+    <p id="modalBody"></p>
+    <input id="modalInput" class="mono" style="display:none">
+    <div id="modalErr" class="tag bad" style="display:none;margin-bottom:10px"></div>
+    <div class="foot">
+      <button type="button" class="btn" id="modalCancel" data-i18n="btn_cancel"></button>
+      <button type="button" class="btn pri" id="modalConfirm" data-i18n="btn_confirm"></button>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

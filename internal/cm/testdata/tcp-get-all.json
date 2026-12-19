@@ -1,0 +1,170 @@
+{
+ "version": {
+  "get": "0x31",
+  "reply_op": "0x31",
+  "len": 7,
+  "hex": "56332e312e3139",
+  "bcc_ok": true,
+  "ms": 3
+ },
+ "device_code": {
+  "get": "0x50",
+  "reply_op": "0x50",
+  "len": 3,
+  "hex": "303031",
+  "bcc_ok": true,
+  "ms": 1
+ },
+ "warehouse_code": {
+  "get": "0x51",
+  "reply_op": "0x51",
+  "len": 3,
+  "hex": "303031",
+  "bcc_ok": true,
+  "ms": 1
+ },
+ "device_name": {
+  "get": "0x60",
+  "reply_op": "0x60",
+  "len": 7,
+  "hex": "43692d53343347",
+  "bcc_ok": true,
+  "ms": 1
+ },
+ "device_address": {
+  "get": "0x52",
+  "reply_op": "0x52",
+  "len": 2,
+  "hex": "0305",
+  "bcc_ok": true,
+  "ms": 1
+ },
+ "antennas": {
+  "get": "0x55",
+  "reply_op": "0x55",
+  "len": 96,
+  "hex": "00000001000003e80000014a00000000000003e8000000e600000000000003e8000000fa00000000000003e8000000fa000000000000012c00000096000000000000001e00000096000000000000001e00000096000000000000001e00000096",
+  "bcc_ok": true,
+  "ms": 1
+ },
+ "work_mode": {
+  "get": "0x53",
+  "reply_op": "0x53",
+  "len": 1,
+  "hex": "00",
+  "bcc_ok": true,
+  "ms": 2
+ },
+ "alarm_cond_compare": {
+  "get": "0x5a",
+  "reply_op": "0x5a",
+  "len": 1,
+  "hex": "00",
+  "bcc_ok": true,
+  "ms": 1
+ },
+ "alarm_cond_unit": {
+  "get": "0x63",
+  "reply_op": "0x63",
+  "len": 1,
+  "hex": "00",
+  "bcc_ok": true,
+  "ms": 1
+ },
+ "rssi_filter": {
+  "get": "0x56",
+  "reply_op": "0x56",
+  "len": 3,
+  "hex": "01ee02",
+  "bcc_ok": true,
+  "ms": 1
+ },
+ "union_alarm_mode": {
+  "get": "0x57",
+  "reply_op": "0x57",
+  "len": 1,
+  "hex": "01",
+  "bcc_ok": true,
+  "ms": 1
+ },
+ "beep_light": {
+  "get": "0x58",
+  "reply_op": "0x58",
+  "len": 4,
+  "hex": "02010101",
+  "bcc_ok": true,
+  "ms": 1
+ },
+ "infrared_inputs": {
+  "get": "0x62",
+  "reply_op": "0x62",
+  "len": 1,
+  "hex": "05",
+  "bcc_ok": true,
+  "ms": 1
+ },
+ "beep_volume": {
+  "get": "0x61",
+  "reply_op": "0x61",
+  "len": 1,
+  "hex": "02",
+  "bcc_ok": true,
+  "ms": 1
+ },
+ "relay_alarm": {
+  "get": "0x59",
+  "reply_op": "0x59",
+  "len": 1,
+  "hex": "00",
+  "bcc_ok": true,
+  "ms": 2
+ },
+ "alarm_condition": {
+  "get": "0x5b",
+  "reply_op": "0x10",
+  "len": 0,
+  "hex": "",
+  "bcc_ok": true,
+  "ms": 765
+ },
+ "standalone_mode": {
+  "get": "0x5c",
+  "reply_op": "0x5c",
+  "len": 1,
+  "hex": "00",
+  "bcc_ok": true,
+  "ms": 2
+ },
+ "match_list_type": {
+  "get": "0x5d",
+  "reply_op": "0x5d",
+  "len": 1,
+  "hex": "00",
+  "bcc_ok": true,
+  "ms": 1
+ },
+ "clock": {
+  "get": "0x5f",
+  "reply_op": "0x5f",
+  "len": 6,
+  "hex": "1a0c03023023",
+  "bcc_ok": true,
+  "ms": 2
+ },
+ "people_traffic": {
+  "get": "0x54",
+  "reply_op": "0x54",
+  "len": 8,
+  "hex": "0000000000000000",
+  "bcc_ok": true,
+  "ms": 1
+ },
+ "infrared_relay_mode": {
+  "get": "0x64",
+  "reply_op": "0x64",
+  "len": 1,
+  "hex": "02",
+  "bcc_ok": true,
+  "ms": 1
+ }
+}
