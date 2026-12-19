@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"strings"
 	"testing"
@@ -51,5 +52,28 @@ func TestNewRealWithoutADBLeavesADBNil(t *testing.T) {
 	}
 	if s.adb != nil {
 		t.Fatal("s.adb debe ser nil cuando ADB no responde")
+	}
+}
+
+func TestSetEachAppliesEveryField(t *testing.T) {
+	var got []string
+	err := setEach(map[string]json.RawMessage{"volume": []byte("2"), "beep": []byte("{}")}, func(f map[string]json.RawMessage) error {
+		for k := range f {
+			got = append(got, k)
+		}
+		return nil
+	})
+	if err != nil || strings.Join(got, ",") != "beep,volume" {
+		t.Fatalf("got %v err %v", got, err)
+	}
+}
+
+func TestJSONEqualIgnoresFieldOrder(t *testing.T) {
+	type cw struct {
+		Time  int `json:"time"`
+		Count int `json:"count"`
+	}
+	if !jsonEqual(cw{10, 3}, map[string]any{"count": 3.0, "time": 10.0}) {
+		t.Fatal("struct y mapa con mismos valores deben ser iguales")
 	}
 }

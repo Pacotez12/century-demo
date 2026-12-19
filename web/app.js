@@ -689,7 +689,7 @@ function renderLists() {
   body.innerHTML = rows.map((r, i) => `<tr>
     <td class="mono">${escapeHtml(r.epc)}</td>
     <td>${escapeHtml(r.ant ?? 1)}</td>
-    <td style="text-align:right"><button type="button" class="btn danger" data-rm-epc="${i}">${t(state.lang, 'lst_remove')}</button></td>
+    <td></td>
   </tr>`).join('');
   body.querySelectorAll('[data-rm-epc]').forEach((b) => {
     b.onclick = () => {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"sort"
 	"time"
 
 	"github.com/Pacotez12/century-demo/internal/adb"
@@ -49,7 +50,27 @@ func NewReal(ctx context.Context, ip string, port int) (*Service, error) {
 type realCM struct{ client *cm.Client }
 
 func (c *realCM) Snapshot(ctx context.Context) (map[string]any, error) { return c.snapshot(ctx) }
-func (c *realCM) Set(_ context.Context, group string, fields map[string]json.RawMessage) error {
+func (c *realCM) Set(ctx context.Context, group string, fields map[string]json.RawMessage) error {
+	return setEach(fields, func(f map[string]json.RawMessage) error { return c.setOne(ctx, group, f) })
+}
+
+// setEach aplica los campos de a uno, en orden fijo, y junta los errores: setOne solo atiende un campo por llamada.
+func setEach(fields map[string]json.RawMessage, one func(map[string]json.RawMessage) error) error {
+	names := make([]string, 0, len(fields))
+	for k := range fields {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	var errs []error
+	for _, k := range names {
+		if err := one(map[string]json.RawMessage{k: fields[k]}); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", k, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (c *realCM) setOne(_ context.Context, group string, fields map[string]json.RawMessage) error {
 	if raw, ok := fields["antennas"]; ok && group == "antennas" {
 		var v []cm.Antenna
 		if err := json.Unmarshal(raw, &v); err != nil {
@@ -133,6 +154,20 @@ func (c *realCM) Set(_ context.Context, group string, fields map[string]json.Raw
 			return err
 		}
 		return c.client.SetDeviceName(v)
+	}
+	if raw, ok := fields["device_code"]; ok && group == "device" {
+		var v string
+		if err := json.Unmarshal(raw, &v); err != nil {
+			return err
+		}
+		return c.client.SetDeviceCode(v)
+	}
+	if raw, ok := fields["warehouse_code"]; ok && group == "device" {
+		var v string
+		if err := json.Unmarshal(raw, &v); err != nil {
+			return err
+		}
+		return c.client.SetWarehouseCode(v)
 	}
 	return fmt.Errorf("el grupo %q no tiene una operación SET implementada", group)
 }
@@ -234,6 +269,36 @@ func (c *realGate) Snapshot(ctx context.Context) (map[string]any, error) {
 	return r, nil
 }
 func (c *realGate) Set(ctx context.Context, group string, fields map[string]json.RawMessage) error {
+	return setEach(fields, func(f map[string]json.RawMessage) error { return c.setOne(ctx, group, f) })
+}
+
+func (c *realGate) setOne(ctx context.Context, group string, fields map[string]json.RawMessage) error {
+	if raw, ok := fields["epc_list_work_mode"]; ok && group == "lists" {
+		var v int
+		if err := json.Unmarshal(raw, &v); err != nil {
+			return err
+		}
+		return c.client.SetEPCListWorkMode(ctx, v)
+	}
+	for name, set := range map[string]func(context.Context, gateapi.SecurityEPCConfig) error{
+		"security_epc_config":        c.client.SetSecurityEPCConfig,
+		"backup_security_epc_config": c.client.SetBackupSecurityEPCConfig,
+	} {
+		if raw, ok := fields[name]; ok && group == "integrations" {
+			var v gateapi.SecurityEPCConfig
+			if err := json.Unmarshal(raw, &v); err != nil {
+				return err
+			}
+			return set(ctx, v)
+		}
+	}
+	if raw, ok := fields["cluster_config"]; ok && group == "integrations" {
+		var v gateapi.ClusterConfig
+		if err := json.Unmarshal(raw, &v); err != nil {
+			return err
+		}
+		return c.client.SetClusterConfig(ctx, v)
+	}
 	if raw, ok := fields["rfid"]; ok && group == "rf" {
 		var v gateapi.RFIDConfig
 		if err := json.Unmarshal(raw, &v); err != nil {

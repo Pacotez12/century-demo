@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -353,7 +354,16 @@ func (s *Service) SyncClock(ctx context.Context) error {
 	if s.cm == nil {
 		return errors.New("no hay un equipo conectado. conectá primero una Century")
 	}
-	return s.withCMOperation(ctx, func() error { return s.cm.SyncClock(ctx, time.Now()) })
+	now := time.Now()
+	if err := s.withCMOperation(ctx, func() error { return s.cm.SyncClock(ctx, now) }); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if device, ok := s.config["device"].(map[string]any); ok {
+		device["clock"] = map[string]any{"iso": now.Format(time.RFC3339), "difference_seconds": 0}
+	}
+	return nil
 }
 func (s *Service) ClearPeople(ctx context.Context) error {
 	if s.cm == nil {
@@ -490,6 +500,15 @@ func (s *Service) Export() ([]byte, error) {
 	}
 	return json.MarshalIndent(c, "", "  ")
 }
+
+// readOnlyOnImport lista grupos y campos que la importación no escribe: la red cambia la IP,
+// y las listas no tienen escritura conocida en este firmware.
+var readOnlyOnImport = map[string]bool{
+	"network": true, "device.version": true, "device.clock": true, "device.address": true,
+	"operation.infrared_inputs": true, "operation.people": true, "operation.people_traffic": true,
+	"sound.relay_alarm": true, "lists.whitelist": true, "lists.blacklist": true,
+}
+
 func (s *Service) Import(ctx context.Context, raw json.RawMessage, apply bool) (ImportResult, error) {
 	var requested map[string]any
 	if e := json.Unmarshal(raw, &requested); e != nil {
@@ -499,10 +518,28 @@ func (s *Service) Import(ctx context.Context, raw json.RawMessage, apply bool) (
 	if e != nil {
 		return ImportResult{}, e
 	}
-	diff := diffMaps(current, requested)
+	diff := []DiffEntry{}
+	for _, d := range diffMaps(current, requested) {
+		if !readOnlyOnImport[strings.SplitN(d.Field, ".", 2)[0]] && !readOnlyOnImport[d.Field] {
+			diff = append(diff, d)
+		}
+	}
 	if apply {
-		for group, v := range requested {
-			b, _ := json.Marshal(v)
+		patches := map[string]map[string]any{}
+		for _, d := range diff {
+			parts := strings.SplitN(d.Field, ".", 2)
+			if patches[parts[0]] == nil {
+				patches[parts[0]] = map[string]any{}
+			}
+			patches[parts[0]][parts[1]] = d.Requested
+		}
+		groups := make([]string, 0, len(patches))
+		for g := range patches {
+			groups = append(groups, g)
+		}
+		sort.Strings(groups)
+		for _, group := range groups {
+			b, _ := json.Marshal(patches[group])
 			if _, e := s.Update(ctx, group, b); e != nil {
 				return ImportResult{}, e
 			}
@@ -768,9 +805,18 @@ func cloneMap(in map[string]any) map[string]any {
 	return r
 }
 func jsonEqual(a, b any) bool {
-	x, _ := json.Marshal(a)
-	y, _ := json.Marshal(b)
-	return string(x) == string(y)
+	return string(normalizedJSON(a)) == string(normalizedJSON(b))
+}
+
+// normalizedJSON pasa structs y mapas por any para que el orden de campos no cuente.
+func normalizedJSON(v any) []byte {
+	b, _ := json.Marshal(v)
+	var generic any
+	if json.Unmarshal(b, &generic) != nil {
+		return b
+	}
+	out, _ := json.Marshal(generic)
+	return out
 }
 func diffMaps(a, b map[string]any) []DiffEntry {
 	r := []DiffEntry{}

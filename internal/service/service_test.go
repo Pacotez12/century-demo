@@ -566,3 +566,22 @@ func TestConnectRejectsDeviceWhenNeitherCMNorHTTPAnswer(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestImportAppliesOnlyChangedWritableFields(t *testing.T) {
+	cmFake := &fakeCM{config: map[string]any{"sound": map[string]any{"volume": 2.0}, "device": map[string]any{"version": "V3", "name": "A"}}}
+	gate := &fakeGate{config: map[string]any{"lists": map[string]any{"whitelist": []any{}}}}
+	s := NewWithBackupDir(cmFake, gate, nil, t.TempDir())
+	if _, err := s.Connect(context.Background(), "10.0.0.8"); err != nil {
+		t.Fatal(err)
+	}
+	file := []byte(`{"sound":{"volume":3},"device":{"version":"V9","name":"A"},"network":{"ip":"1.2.3.4"},"lists":{"whitelist":[{"ant":1,"epc":"AA"}]}}`)
+	if _, err := s.Import(context.Background(), file, true); err != nil {
+		t.Fatal(err)
+	}
+	if len(cmFake.sets) != 1 || cmFake.sets[0].group != "sound" {
+		t.Fatalf("sets = %#v", cmFake.sets)
+	}
+	if len(gate.sets) != 0 {
+		t.Fatalf("gate sets = %#v", gate.sets)
+	}
+}

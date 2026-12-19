@@ -58,7 +58,7 @@ La computadora tiene que estar en la misma red que el lector. Si el lector tiene
 | **Radio** | Banda de frecuencia, modo de inventario, session/target Gen2 y filtro RSSI. |
 | **Funcionamiento** | Modo de trabajo (automático o por infrarrojo), modo autónomo, alarma unificada y heartbeat. |
 | **Sonido y alarma** | Beep y luz, volumen, tiempos de alarma y **Probar alarma 2 s**. |
-| **Listas** | Etiquetas permitidas y bloqueadas: agregar, quitar, importar y exportar CSV. |
+| **Listas** | Ver y exportar a CSV las etiquetas permitidas y bloqueadas; modo de lista y chequeo de permitidas. El firmware no expone la edición de las listas, se cambian con el software del fabricante. |
 | **Integraciones** | Servidor HTTP al que reporta el equipo, rol maestro/esclavo, clúster de portales y servidores EPC de seguridad. |
 | **Equipo** | Nombre y códigos, reloj (sincronizar con la PC), red del equipo (IP fija o DHCP), exportar e importar la configuración completa. |
 
@@ -69,7 +69,7 @@ Cada cambio se aplica al tocar **Aplicar** en su sección. Después de aplicar, 
 - Cada conexión guarda un respaldo JSON de toda la configuración del lector en:
   - Windows: `%APPDATA%\century-demo\respaldos\`
   - Linux: `~/.config/century-demo/respaldos/`
-- **Exportar config** descarga la configuración actual; **Importar config** muestra los cambios detectados antes de aplicarlos. Sirve para copiar la configuración de un lector a otro.
+- **Exportar config** descarga la configuración actual; **Importar config** muestra los cambios detectados antes de aplicarlos y escribe solo esos. Sirve para copiar la configuración de un lector a otro. No copia la red, el reloj ni las listas.
 
 ## Cuidados
 

@@ -174,6 +174,7 @@ export const DICT = {
     // 7. Listas
     lst_title: 'Listas',
     lst_sub: 'Etiquetas permitidas y bloqueadas.',
+    lst_readonly_note: 'Este firmware no permite editar las listas desde afuera: acá se ven y se exportan. Para cambiarlas usá el software del fabricante.',
     lst_whitelist: 'Permitidas',
     lst_blacklist: 'Bloqueadas',
     lst_import_csv: 'Importar CSV',
@@ -411,6 +412,7 @@ export const DICT = {
 
     lst_title: 'Lists',
     lst_sub: 'Allowed and blocked tags.',
+    lst_readonly_note: 'This firmware does not allow editing the lists remotely: here you can view and export them. Use the vendor software to change them.',
     lst_whitelist: 'Allowed',
     lst_blacklist: 'Blocked',
     lst_import_csv: 'Import CSV',

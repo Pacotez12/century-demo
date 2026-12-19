@@ -636,10 +636,11 @@ tr:last-child td { border-bottom: 0; }
           <button type="button" class="btn" id="tabBlacklist"></button>
           <span class="sp"></span>
           <input type="file" id="listCsvFile" accept=".csv,text/csv" style="display:none">
-          <button type="button" class="btn" id="btnListImport" data-i18n="lst_import_csv"></button>
+          <button type="button" class="btn" id="btnListImport" data-i18n="lst_import_csv" hidden></button>
           <button type="button" class="btn" id="btnListExport" data-i18n="lst_export_csv"></button>
         </div>
-        <div class="row">
+        <p class="sub" data-i18n="lst_readonly_note"></p>
+        <div class="row" hidden>
           <input class="mono" id="newListEpc" data-i18n-ph="lst_epc_placeholder" style="width:240px">
           <input type="number" id="newListAnt" value="1" min="1" max="8" style="width:76px">
           <button type="button" class="btn" id="btnAddEpc" data-i18n="lst_add_epc"></button>
