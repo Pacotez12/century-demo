@@ -58,7 +58,7 @@ La computadora tiene que estar en la misma red que el lector. Si el lector tiene
 | **Radio** | Banda de frecuencia, modo de inventario, session/target Gen2 y filtro RSSI. |
 | **Funcionamiento** | Modo de trabajo (automático o por infrarrojo), modo autónomo, alarma unificada y heartbeat. |
 | **Sonido y alarma** | Beep y luz, volumen, tiempos de alarma y **Probar alarma 2 s**. |
-| **Listas** | Ver y exportar a CSV las etiquetas permitidas y bloqueadas; modo de lista y chequeo de permitidas. El firmware no expone la edición de las listas, se cambian con el software del fabricante. |
+| **Listas** | Ver y exportar a CSV las etiquetas permitidas y bloqueadas; activar o desactivar el chequeo de permitidas. El firmware no expone la edición de las listas, del modo de lista ni de los parámetros del chequeo: se cambian con el software del fabricante. |
 | **Integraciones** | Servidor HTTP al que reporta el equipo, rol maestro/esclavo, clúster de portales y servidores EPC de seguridad. |
 | **Equipo** | Nombre y códigos, reloj (sincronizar con la PC), red del equipo (IP fija o DHCP), exportar e importar la configuración completa. |
 
