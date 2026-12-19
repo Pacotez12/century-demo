@@ -251,13 +251,10 @@ func (c *Client) GetCheckWhitelistEnable(ctx context.Context) (bool, error) {
 
 // SetCheckWhitelistEnable habilita o deshabilita el chequeo de whitelist (/eralink/api/gate/check_whitelist_enable).
 func (c *Client) SetCheckWhitelistEnable(ctx context.Context, enable bool) error {
-	val := 0
-	if enable {
-		val = 1
-	}
+	// el firmware V3.1.19 rechaza {"enable":1} con código 1; acepta booleano
 	return c.post(ctx, "/check_whitelist_enable", struct {
-		Enable int `json:"enable"`
-	}{Enable: val})
+		Enable bool `json:"enable"`
+	}{Enable: enable})
 }
 
 // GetCheckWhitelist obtiene los parámetros de chequeo de whitelist (/eralink/api/gate/check_whitelist).

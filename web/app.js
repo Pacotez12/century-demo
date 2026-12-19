@@ -742,18 +742,12 @@ $('btnLstApply').onclick = async () => {
   const editedLst = {
     whitelist: state.listsDraft.whitelist,
     blacklist: state.listsDraft.blacklist,
-    epc_list_work_mode: Number($('lst_epc_list_work_mode').value),
   };
   const diffLst = diffGroupFields('lists', origLst, editedLst);
   const origOp = state.config.operation || {};
   const editedOp = {
     ...origOp,
     check_whitelist_enable: getSw($('lst_check_enable')),
-    check_whitelist: {
-      ...(origOp.check_whitelist || {}),
-      count: Number($('lst_check_count').value),
-      time: Number($('lst_check_time').value),
-    },
     whitelist_duration: Number($('lst_duration').value),
   };
   const diffOp = diffGroupFields('operation', origOp, editedOp);

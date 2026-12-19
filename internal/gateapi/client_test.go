@@ -329,7 +329,7 @@ func TestClient_SetRoutesVerifyMethodPathAndBody(t *testing.T) {
 		{
 			method: http.MethodPost,
 			path:   "/eralink/api/gate/check_whitelist_enable",
-			body:   map[string]any{"enable": float64(1)},
+			body:   map[string]any{"enable": true},
 		},
 		{
 			method: http.MethodPost,

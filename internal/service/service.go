@@ -502,11 +502,13 @@ func (s *Service) Export() ([]byte, error) {
 }
 
 // readOnlyOnImport lista grupos y campos que la importación no escribe: la red cambia la IP,
-// y las listas no tienen escritura conocida en este firmware.
+// y las listas y algunos campos no tienen escritura conocida en este firmware.
 var readOnlyOnImport = map[string]bool{
 	"network": true, "device.version": true, "device.clock": true, "device.address": true,
 	"operation.infrared_inputs": true, "operation.people": true, "operation.people_traffic": true,
 	"sound.relay_alarm": true, "lists.whitelist": true, "lists.blacklist": true,
+	// V3.1.19: POST check_whitelist da 404 y epc_list/work_mode responde código 2 con cualquier cuerpo
+	"operation.check_whitelist": true, "lists.epc_list_work_mode": true,
 }
 
 func (s *Service) Import(ctx context.Context, raw json.RawMessage, apply bool) (ImportResult, error) {

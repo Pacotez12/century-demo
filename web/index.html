@@ -193,6 +193,7 @@ input:focus, select:focus {
 }
 .f label { display: block; color: var(--mut); margin-bottom: 5px; font-size: 12px; }
 .f input, .f select { width: 100%; }
+input:disabled { opacity: 0.6; cursor: not-allowed; }
 .f .ro {
   display: inline-flex;
   align-items: center;
@@ -660,7 +661,7 @@ tr:last-child td { border-bottom: 0; }
         <div class="card grid">
           <div class="f">
             <label data-i18n="lst_work_mode"></label>
-            <input type="number" id="lst_epc_list_work_mode">
+            <input type="number" id="lst_epc_list_work_mode" disabled>
           </div>
           <div class="f">
             <label data-i18n="lst_check_enable"></label>
@@ -668,11 +669,11 @@ tr:last-child td { border-bottom: 0; }
           </div>
           <div class="f">
             <label data-i18n="lst_check_count"></label>
-            <input type="number" id="lst_check_count">
+            <input type="number" id="lst_check_count" disabled>
           </div>
           <div class="f">
             <label data-i18n="lst_check_time"></label>
-            <input type="number" id="lst_check_time">
+            <input type="number" id="lst_check_time" disabled>
           </div>
           <div class="f">
             <label data-i18n="lst_duration"></label>
