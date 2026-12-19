@@ -55,7 +55,7 @@ test('i18n includes alarm force-beep and beep-off note keys in es and en', () =>
     assert.ok(DICT.en[key], `missing en.${key}`);
   }
   assert.equal(DICT.es.snd_force_beep_btn, 'Probar igual');
-  assert.equal(DICT.es.snd_test_ok_forced, 'Alarma probada. Beep y luz quedó apagado.');
+  assert.equal(DICT.es.snd_test_ok_forced, 'Alarma probada. El beep y la luz volvieron a quedar apagados.');
   assert.equal(DICT.es.snd_beep_off_note, 'Con Beep y luz apagado, el equipo no suena ni prende luces.');
 });
 

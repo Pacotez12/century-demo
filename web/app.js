@@ -525,7 +525,7 @@ $('btnAntRead').onclick = async () => {
   try {
     state.config = await api('/api/config');
     populateAllForms();
-    setBanner('ok', t(state.lang, 'saved_ok'));
+    setBanner('ok', t(state.lang, 'ant_read_ok'));
   } catch (e) { setBanner('err', e.message); }
 };
 
