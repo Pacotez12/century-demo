@@ -294,3 +294,34 @@ func TestDiscover_LLMNR_Cable(t *testing.T) {
 		t.Errorf("unexpected LLMNR cable device: %+v", f)
 	}
 }
+
+func TestDiscover_LLMNRWithoutMACSkippedWhenIfaceAlreadyHasReachableCentury(t *testing.T) {
+	got, err := Discover(context.Background(), Options{
+		GOOS:  "linux",
+		Known: []string{"10.10.60.13"},
+		Dial:  func(context.Context, string, string) (net.Conn, error) { return nil, errors.New("refused") },
+		HTTPGet: func(_ context.Context, url string) ([]byte, error) {
+			if url == "http://10.10.60.13:80/eralink/api/gate/heartbeat_interval" {
+				return []byte(`{"code":0}`), nil
+			}
+			return nil, errors.New("refused")
+		},
+		Interfaces: func() ([]IfaceInfo, error) {
+			return []IfaceInfo{{Name: "wlp3s0", Flags: net.FlagUp, Addrs: []netip.Prefix{netip.MustParsePrefix("10.10.60.250/24")}}}, nil
+		},
+		ReadFile: func(string) ([]byte, error) {
+			return []byte("IP address HW type Flags HW address Mask Device\n10.10.60.13 0x1 0x2 46:3d:63:1e:29:52 * wlp3s0\n"), nil
+		},
+		RunCmd: func(context.Context, string, ...string) ([]byte, error) { return nil, nil },
+		QueryLLMNR: func(_ context.Context, iface string) ([]string, error) {
+			return []string{"2803:2a00::478:af96"}, nil
+		},
+		SweepTimeout: time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].IP != "10.10.60.13" {
+		t.Fatalf("esperaba solo la Century alcanzable, got %+v", got)
+	}
+}

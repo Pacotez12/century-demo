@@ -205,6 +205,7 @@ func (c *realCM) snapshot(_ context.Context) (map[string]any, error) {
 		r["antennas"] = v
 	}
 	read("rssi_filter", func() (any, error) { return c.client.GetRSSIFilter() }, "rf")
+	read("work_mode", func() (any, error) { return c.client.GetWorkMode() }, "operation")
 	read("union_alarm_mode", func() (any, error) { return c.client.GetUnionAlarmMode() }, "operation")
 	read("standalone", func() (any, error) { return c.client.GetStandaloneMode() }, "operation")
 	read("match_list_type", func() (any, error) { return c.client.GetMatchListType() }, "operation")

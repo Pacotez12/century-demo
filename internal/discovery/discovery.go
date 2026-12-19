@@ -366,9 +366,13 @@ func Discover(ctx context.Context, opts Options) ([]Found, error) {
 
 	// 4. Add Century candidates from LLMNR and neighbor tables that are not reachable.
 	reachableMACs := make(map[string]bool)
+	reachableIfaces := make(map[string]bool)
 	for _, f := range results {
 		if f.MAC != "" {
 			reachableMACs[f.MAC] = true
+		}
+		if f.Reachable && f.Iface != "" {
+			reachableIfaces[f.Iface] = true
 		}
 	}
 
@@ -380,6 +384,10 @@ func Discover(ctx context.Context, opts Options) ([]Found, error) {
 		}
 		mac := macByIP[h.ipv6]
 		if mac != "" && reachableMACs[mac] {
+			continue
+		}
+		// Sin MAC no se puede distinguir de la Century ya alcanzable en esa placa: casi siempre es la misma.
+		if mac == "" && reachableIfaces[h.iface] {
 			continue
 		}
 		cableIPv6Seen[h.ipv6] = true
