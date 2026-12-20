@@ -9,11 +9,14 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"syscall"
 	"time"
 
+	"github.com/Pacotez12/century-demo/internal/discovery"
 	"github.com/Pacotez12/century-demo/internal/server"
+	"github.com/Pacotez12/century-demo/internal/service"
 	"github.com/Pacotez12/century-demo/web"
 )
 
@@ -22,6 +25,7 @@ var version = "dev"
 func main() {
 	port := flag.Int("port", 18765, "puerto local")
 	noBrowser := flag.Bool("no-browser", false, "no abrir el navegador")
+	simulado := flag.Bool("simulado", false, "usar equipo simulado en memoria (sin hardware real)")
 	flag.Parse()
 	address := fmt.Sprintf("127.0.0.1:%d", *port)
 
@@ -49,7 +53,25 @@ func main() {
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(signals)
 	mux := http.NewServeMux()
-	mux.Handle("/", server.NewHandlerWithOptions(server.HandlerOptions{Version: version, Index: web.IndexHTML, Shutdown: shutdown}))
+	opts := server.HandlerOptions{Version: version, Index: web.IndexHTML, Shutdown: shutdown}
+	if *simulado {
+		simDir := filepath.Join(os.TempDir(), "century-demo-sim")
+		opts.RecentDir = "-"
+		opts.Factory = func(_ context.Context, ip string, _ int) (*service.Service, error) {
+			return service.NewSimulated(ip, simDir), nil
+		}
+		opts.Discover = func(context.Context, discovery.Options) ([]discovery.Found, error) {
+			return []discovery.Found{
+				{IP: "10.10.60.13", MAC: "AA:BB:CC:DD:EE:01", Iface: "eth0", Prefix: 24, Reachable: true, Source: "conocida"},
+				{MAC: "AA:BB:CC:DD:EE:02", Iface: "eth0", Reachable: false, Source: "cable"},
+			}, nil
+		}
+		opts.AddLocal = func(context.Context, string, string, int) error { return nil }
+		opts.RemoveLocal = func(context.Context, string, string, int) error { return nil }
+		opts.RestartADB = func(context.Context, string) error { return nil }
+		opts.HeartbeatHealthy = func(context.Context, string) error { return nil }
+	}
+	mux.Handle("/", server.NewHandlerWithOptions(opts))
 	static := http.FileServerFS(web.Files)
 	for _, name := range []string{"/app.js", "/i18n.js", "/logic.js"} {
 		mux.Handle(name, static)

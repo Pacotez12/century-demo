@@ -615,7 +615,11 @@ $('btnAntApply').onclick = async () => {
 async function applyGroup(group, payload, resContainerId) {
   try {
     const res = await api(`/api/config/${group}`, { method: 'PUT', body: JSON.stringify(payload) });
-    if (res.config) state.config[group] = res.config;
+    if (res.config) {
+      state.config[group] = group === 'antennas' && !Array.isArray(res.config) && Array.isArray(res.config.antennas)
+        ? res.config.antennas
+        : res.config;
+    }
     renderResults(resContainerId, res.results);
     populateAllForms();
     setBanner('ok', t(state.lang, 'saved_ok'));

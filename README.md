@@ -81,11 +81,12 @@ Cada cambio se aplica al tocar **Aplicar** en su sección. Después de aplicar, 
 ## Opciones de línea de comandos
 
 ```
-century-demo [-port 18765] [-no-browser]
+century-demo [-port 18765] [-no-browser] [-simulado]
 ```
 
 - `-port`: puerto local de la interfaz (por defecto 18765).
 - `-no-browser`: no abrir el navegador automáticamente.
+- `-simulado`: usa un equipo simulado en memoria (sin hardware real), útil para pruebas.
 
 Si la herramienta ya está abierta, ejecutarla de nuevo solo abre el navegador en la instancia existente.
 
