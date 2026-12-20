@@ -113,6 +113,10 @@ export const DICT = {
     ant_hide_5_8: 'Ocultar puertos 5–8',
     ant_err_none_enabled: 'Tenés que dejar al menos una antena encendida.',
     ant_err_power_range: 'La potencia debe estar entre 0 y 33 dBm.',
+    ant_err_dwell_range: 'La permanencia debe ser un entero entre 1 y 65535 ms.',
+    err_num_empty: 'Completá todos los campos numéricos.',
+    err_num_range: 'Hay un valor numérico fuera de rango ({min}–{max}).',
+    err_num_integer: 'Este campo requiere un número entero.',
 
     // 4. Radio
     rf_title: 'Radio',
@@ -356,6 +360,10 @@ export const DICT = {
     ant_hide_5_8: 'Hide ports 5–8',
     ant_err_none_enabled: 'At least one antenna must remain enabled.',
     ant_err_power_range: 'Power must be between 0 and 33 dBm.',
+    ant_err_dwell_range: 'Dwell time must be an integer between 1 and 65535 ms.',
+    err_num_empty: 'Fill in all numeric fields.',
+    err_num_range: 'A numeric value is out of range ({min}–{max}).',
+    err_num_integer: 'This field requires an integer.',
 
     rf_title: 'Radio',
     rf_sub: 'Band, session, and signal filter.',

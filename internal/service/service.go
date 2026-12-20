@@ -135,7 +135,37 @@ func NewWithBackupDir(cm CMClient, gate GateClient, adb ADBClient, dir string) *
 }
 
 // ErrNotCentury indica que la IP responde pero no habla como una Century.
-var ErrNotCentury = errors.New("la IP responde pero no parece una Century")
+var ErrNotCentury = errors.New("La IP responde pero no parece una Century.")
+
+// ErrUnknownGroup indica que el grupo de configuración solicitado no existe.
+var ErrUnknownGroup = errors.New("El grupo de configuración no existe.")
+
+var knownGroupFields = map[string]map[string]bool{
+	"rf": {
+		"rfid": true, "rssi_filter": true,
+	},
+	"operation": {
+		"work_mode": true, "union_alarm_mode": true, "standalone": true,
+		"match_list_type": true, "alarm_compare": true, "alarm_unit": true,
+		"infrared_inputs": true, "infrared_relay_mode": true, "people": true,
+		"people_traffic": true, "heartbeat_interval": true, "whitelist_duration": true,
+		"check_whitelist_enable": true, "check_whitelist": true, "security_default_alarm": true,
+	},
+	"sound": {
+		"beep": true, "volume": true, "relay_alarm": true,
+	},
+	"device": {
+		"name": true, "device_code": true, "warehouse_code": true,
+		"version": true, "clock": true, "address": true,
+	},
+	"lists": {
+		"epc_list_work_mode": true, "whitelist": true, "blacklist": true,
+	},
+	"integrations": {
+		"work_mode": true, "report": true, "security_epc_config": true,
+		"backup_security_epc_config": true, "cluster_config": true,
+	},
+}
 
 func (s *Service) Connect(ctx context.Context, ip string) (ConnectResult, error) {
 	s.mu.Lock()
@@ -210,7 +240,7 @@ func (s *Service) Config() (map[string]any, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.config == nil {
-		return nil, errors.New("no hay un equipo conectado. conectá primero una Century")
+		return nil, errors.New("No hay un equipo conectado. Conectá primero una Century.")
 	}
 	return cloneMap(s.config), nil
 }
@@ -238,7 +268,12 @@ func (s *Service) Update(ctx context.Context, group string, raw json.RawMessage)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.config == nil {
-		return UpdateResult{}, errors.New("no hay un equipo conectado. conectá primero una Century")
+		return UpdateResult{}, errors.New("No hay un equipo conectado. Conectá primero una Century.")
+	}
+	if group != "antennas" {
+		if _, ok := knownGroupFields[group]; !ok {
+			return UpdateResult{}, fmt.Errorf("%w: %q.", ErrUnknownGroup, group)
+		}
 	}
 	var fields map[string]json.RawMessage
 	verifyFields := map[string]json.RawMessage{}
@@ -250,8 +285,14 @@ func (s *Service) Update(ctx context.Context, group string, raw json.RawMessage)
 		fields = map[string]json.RawMessage{"antennas": full}
 		verifyFields["antennas"] = raw
 	} else if err := json.Unmarshal(raw, &fields); err != nil || len(fields) == 0 {
-		return UpdateResult{}, errors.New("la configuración enviada no es un objeto válido. enviá al menos un campo")
+		return UpdateResult{}, errors.New("La configuración enviada no es un objeto válido. Enviá al menos un campo.")
 	} else {
+		allowed := knownGroupFields[group]
+		for k := range fields {
+			if !allowed[k] {
+				return UpdateResult{}, fmt.Errorf("El campo %q no es válido para el grupo %q.", k, group)
+			}
+		}
 		verifyFields = fields
 	}
 	current, _ := s.config[group].(map[string]any)
@@ -337,7 +378,7 @@ func (s *Service) SetNetwork(ctx context.Context, cfg map[string]any) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.adb == nil {
-		return errors.New("ADB no está disponible. conectá un equipo con ADB habilitado")
+		return errors.New("ADB no está disponible. Conectá un equipo con ADB habilitado.")
 	}
 	if err := validateNetwork(cfg); err != nil {
 		return err
@@ -346,13 +387,13 @@ func (s *Service) SetNetwork(ctx context.Context, cfg map[string]any) error {
 }
 func (s *Service) Restart(ctx context.Context) error {
 	if s.adb == nil {
-		return errors.New("ADB no está disponible. conectá un equipo con ADB habilitado")
+		return errors.New("ADB no está disponible. Conectá un equipo con ADB habilitado.")
 	}
 	return s.adb.Restart(ctx)
 }
 func (s *Service) SyncClock(ctx context.Context) error {
 	if s.cm == nil {
-		return errors.New("no hay un equipo conectado. conectá primero una Century")
+		return errors.New("No hay un equipo conectado. Conectá primero una Century.")
 	}
 	now := time.Now()
 	if err := s.withCMOperation(ctx, func() error { return s.cm.SyncClock(ctx, now) }); err != nil {
@@ -367,13 +408,13 @@ func (s *Service) SyncClock(ctx context.Context) error {
 }
 func (s *Service) ClearPeople(ctx context.Context) error {
 	if s.cm == nil {
-		return errors.New("no hay un equipo conectado. conectá primero una Century")
+		return errors.New("No hay un equipo conectado. Conectá primero una Century.")
 	}
 	return s.withCMOperation(ctx, func() error { return s.cm.ClearPeople(ctx) })
 }
 func (s *Service) TestAlarm(ctx context.Context, forceBeep bool) (AlarmTestResult, error) {
 	if s.cm == nil {
-		return AlarmTestResult{}, errors.New("no hay un equipo conectado. conectá primero una Century")
+		return AlarmTestResult{}, errors.New("No hay un equipo conectado. Conectá primero una Century.")
 	}
 	result := AlarmTestResult{}
 	err := s.withCMOperation(ctx, func() error {
@@ -513,8 +554,8 @@ var readOnlyOnImport = map[string]bool{
 
 func (s *Service) Import(ctx context.Context, raw json.RawMessage, apply bool) (ImportResult, error) {
 	var requested map[string]any
-	if e := json.Unmarshal(raw, &requested); e != nil {
-		return ImportResult{}, errors.New("el archivo no contiene JSON válido. elegí un respaldo de Century")
+	if e := json.Unmarshal(raw, &requested); e != nil || requested == nil {
+		return ImportResult{}, errors.New("El archivo no contiene JSON válido. Elegí un respaldo de Century.")
 	}
 	current, e := s.Config()
 	if e != nil {
@@ -522,7 +563,11 @@ func (s *Service) Import(ctx context.Context, raw json.RawMessage, apply bool) (
 	}
 	diff := []DiffEntry{}
 	for _, d := range diffMaps(current, requested) {
-		if !readOnlyOnImport[strings.SplitN(d.Field, ".", 2)[0]] && !readOnlyOnImport[d.Field] {
+		group := strings.SplitN(d.Field, ".", 2)[0]
+		if group != "antennas" && knownGroupFields[group] == nil {
+			continue
+		}
+		if !readOnlyOnImport[group] && !readOnlyOnImport[d.Field] {
 			diff = append(diff, d)
 		}
 	}
@@ -734,9 +779,28 @@ func mergeAntennaPatch(current any, raw json.RawMessage) (json.RawMessage, error
 			index = int(p) - 1
 		}
 		for key, value := range patch {
-			if key != "port" {
-				existing[index][key] = value
+			if key == "port" {
+				continue
 			}
+			switch key {
+			case "enabled":
+				if _, ok := value.(bool); !ok {
+					return nil, errors.New("El campo enabled de antena debe ser booleano.")
+				}
+			case "power_tenths":
+				n, ok := value.(float64)
+				if !ok || n != float64(int(n)) || n < 0 || n > 330 {
+					return nil, errors.New("La potencia (power_tenths) debe ser un entero entre 0 y 330 (0 a 33 dBm).")
+				}
+			case "dwell_ms":
+				n, ok := value.(float64)
+				if !ok || n != float64(int(n)) || n < 1 || n > 65535 {
+					return nil, errors.New("La permanencia (dwell_ms) debe ser un entero entre 1 y 65535.")
+				}
+			default:
+				return nil, fmt.Errorf("El campo %q no es válido para antenas.", key)
+			}
+			existing[index][key] = value
 		}
 	}
 	allOff := true

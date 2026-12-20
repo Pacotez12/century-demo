@@ -91,6 +91,9 @@ func NewHandlerWithOptions(options HandlerOptions) http.Handler {
 	}
 	var mu sync.Mutex
 	var active *service.Service
+	var connecting bool
+	const maxBodyBytes = 2 << 20
+	errBodyTooLarge := errors.New("El cuerpo es demasiado grande (máximo 2 MB).")
 	if options.Shutdown != nil {
 		go func() {
 			<-options.Shutdown
@@ -112,8 +115,18 @@ func NewHandlerWithOptions(options HandlerOptions) http.Handler {
 		mu.Lock()
 		current := active
 		mu.Unlock()
+		readBody := func() ([]byte, error) {
+			b, e := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes+1))
+			if e != nil {
+				return nil, e
+			}
+			if len(b) > maxBodyBytes {
+				return nil, errBodyTooLarge
+			}
+			return b, nil
+		}
 		read := func(v any) error {
-			b, e := io.ReadAll(io.LimitReader(r.Body, 2<<20))
+			b, e := readBody()
 			if e != nil {
 				return e
 			}
@@ -124,7 +137,11 @@ func NewHandlerWithOptions(options HandlerOptions) http.Handler {
 				errWrite(w, 405, fmt.Errorf("Método no permitido. Usá GET para consultar la salud."))
 				return
 			}
-			write(w, map[string]any{"ok": true, "app": "century-demo", "version": options.Version})
+			ip := ""
+			if current != nil {
+				ip = current.ConnectedIP()
+			}
+			write(w, map[string]any{"ok": true, "app": "century-demo", "version": options.Version, "connected": current != nil, "ip": ip})
 			return
 		}
 		if r.URL.Path == "/" {
@@ -181,8 +198,22 @@ func NewHandlerWithOptions(options HandlerOptions) http.Handler {
 				Prefix int    `json:"prefix"`
 				Mask   string `json:"mask"`
 			}
-			if e := read(&q); e != nil || q.Iface == "" || q.IP == "" {
-				errWrite(w, 400, fmt.Errorf("la interfaz y la IP son obligatorias"))
+			if e := read(&q); e != nil {
+				if errors.Is(e, errBodyTooLarge) {
+					errWrite(w, http.StatusRequestEntityTooLarge, e)
+					return
+				}
+				errWrite(w, 400, fmt.Errorf("La interfaz y la IP son obligatorias."))
+				return
+			}
+			q.Iface = strings.TrimSpace(q.Iface)
+			q.IP = strings.TrimSpace(q.IP)
+			if q.Iface == "" || q.IP == "" {
+				errWrite(w, 400, fmt.Errorf("La interfaz y la IP son obligatorias."))
+				return
+			}
+			if _, parseErr := netip.ParseAddr(q.IP); parseErr != nil {
+				errWrite(w, 400, fmt.Errorf("La IP local no es válida."))
 				return
 			}
 			if q.Prefix == 0 && q.Mask != "" {
@@ -190,8 +221,8 @@ func NewHandlerWithOptions(options HandlerOptions) http.Handler {
 					q.Prefix, _ = net.IPMask(mask.To4()).Size()
 				}
 			}
-			if q.Prefix == 0 {
-				errWrite(w, 400, fmt.Errorf("el prefijo es obligatorio"))
+			if q.Prefix < 1 || q.Prefix > 30 {
+				errWrite(w, 400, fmt.Errorf("El prefijo debe estar entre 1 y 30."))
 				return
 			}
 			var e error
@@ -208,7 +239,7 @@ func NewHandlerWithOptions(options HandlerOptions) http.Handler {
 			return
 		case r.URL.Path == "/api/inventory/start" && r.Method == http.MethodPost:
 			if current == nil {
-				errWrite(w, 409, fmt.Errorf("no hay un equipo conectado. conectá primero una Century."))
+				errWrite(w, 409, fmt.Errorf("No hay un equipo conectado. Conectá primero una Century."))
 				return
 			}
 			if e := current.StartInventory(); e != nil {
@@ -219,7 +250,7 @@ func NewHandlerWithOptions(options HandlerOptions) http.Handler {
 			return
 		case r.URL.Path == "/api/inventory/stop" && r.Method == http.MethodPost:
 			if current == nil {
-				errWrite(w, 409, fmt.Errorf("no hay un equipo conectado. conectá primero una Century."))
+				errWrite(w, 409, fmt.Errorf("No hay un equipo conectado. Conectá primero una Century."))
 				return
 			}
 			if e := current.StopInventory(); e != nil {
@@ -230,7 +261,7 @@ func NewHandlerWithOptions(options HandlerOptions) http.Handler {
 			return
 		case r.URL.Path == "/api/inventory" && r.Method == http.MethodGet:
 			if current == nil {
-				errWrite(w, 409, fmt.Errorf("no hay un equipo conectado. conectá primero una Century."))
+				errWrite(w, 409, fmt.Errorf("No hay un equipo conectado. Conectá primero una Century."))
 				return
 			}
 			running, paused, items, e := current.InventoryState()
@@ -242,7 +273,7 @@ func NewHandlerWithOptions(options HandlerOptions) http.Handler {
 			return
 		case r.URL.Path == "/api/inventory" && r.Method == http.MethodDelete:
 			if current == nil {
-				errWrite(w, 409, fmt.Errorf("no hay un equipo conectado. conectá primero una Century."))
+				errWrite(w, 409, fmt.Errorf("No hay un equipo conectado. Conectá primero una Century."))
 				return
 			}
 			if e := current.ClearInventory(); e != nil {
@@ -256,14 +287,44 @@ func NewHandlerWithOptions(options HandlerOptions) http.Handler {
 				IP   string `json:"ip"`
 				Port int    `json:"port"`
 			}
-			if e := read(&q); e != nil || strings.TrimSpace(q.IP) == "" {
-				errWrite(w, 400, fmt.Errorf("la IP es obligatoria. Escribí la IP del lector y reintentá."))
+			if e := read(&q); e != nil {
+				if errors.Is(e, errBodyTooLarge) {
+					errWrite(w, http.StatusRequestEntityTooLarge, e)
+					return
+				}
+				errWrite(w, 400, fmt.Errorf("La IP es obligatoria. Escribí la IP del lector y reintentá."))
+				return
+			}
+			q.IP = strings.TrimSpace(q.IP)
+			if q.IP == "" {
+				errWrite(w, 400, fmt.Errorf("La IP es obligatoria. Escribí la IP del lector y reintentá."))
+				return
+			}
+			if _, parseErr := netip.ParseAddr(q.IP); parseErr != nil {
+				errWrite(w, 400, fmt.Errorf("La IP ingresada no es válida. Revisá la dirección y reintentá."))
 				return
 			}
 			if q.Port == 0 {
 				q.Port = 20058
 			}
-			svc, e := options.Factory(r.Context(), strings.TrimSpace(q.IP), q.Port)
+			if q.Port < 1 || q.Port > 65535 {
+				errWrite(w, 400, fmt.Errorf("El puerto debe estar entre 1 y 65535."))
+				return
+			}
+			mu.Lock()
+			if connecting {
+				mu.Unlock()
+				errWrite(w, http.StatusConflict, fmt.Errorf("Ya hay una conexión en curso."))
+				return
+			}
+			connecting = true
+			mu.Unlock()
+			defer func() {
+				mu.Lock()
+				connecting = false
+				mu.Unlock()
+			}()
+			svc, e := options.Factory(r.Context(), q.IP, q.Port)
 			if errors.Is(e, service.ErrUnreachable) {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusGatewayTimeout)
@@ -320,7 +381,7 @@ func NewHandlerWithOptions(options HandlerOptions) http.Handler {
 			return
 		case r.URL.Path == "/api/config" && r.Method == http.MethodGet:
 			if current == nil {
-				errWrite(w, 409, fmt.Errorf("no hay un equipo conectado. conectá primero una Century."))
+				errWrite(w, 409, fmt.Errorf("No hay un equipo conectado. Conectá primero una Century."))
 				return
 			}
 			v, e := current.Config()
@@ -332,12 +393,24 @@ func NewHandlerWithOptions(options HandlerOptions) http.Handler {
 			return
 		case strings.HasPrefix(r.URL.Path, "/api/config/") && r.Method == http.MethodPut:
 			if current == nil {
-				errWrite(w, 409, fmt.Errorf("no hay un equipo conectado. conectá primero una Century."))
+				errWrite(w, 409, fmt.Errorf("No hay un equipo conectado. Conectá primero una Century."))
 				return
 			}
-			b, _ := io.ReadAll(io.LimitReader(r.Body, 2<<20))
+			b, readErr := readBody()
+			if readErr != nil {
+				if errors.Is(readErr, errBodyTooLarge) {
+					errWrite(w, http.StatusRequestEntityTooLarge, readErr)
+					return
+				}
+				errWrite(w, 400, readErr)
+				return
+			}
 			v, e := current.Update(r.Context(), strings.TrimPrefix(r.URL.Path, "/api/config/"), b)
 			if e != nil {
+				if errors.Is(e, service.ErrUnknownGroup) {
+					errWrite(w, http.StatusNotFound, e)
+					return
+				}
 				errWrite(w, 400, e)
 				return
 			}
@@ -345,12 +418,16 @@ func NewHandlerWithOptions(options HandlerOptions) http.Handler {
 			return
 		case r.URL.Path == "/api/network" && r.Method == http.MethodPut:
 			if current == nil {
-				errWrite(w, 409, fmt.Errorf("no hay un equipo conectado. conectá primero una Century."))
+				errWrite(w, 409, fmt.Errorf("No hay un equipo conectado. Conectá primero una Century."))
 				return
 			}
 			var cfg map[string]any
-			if e := read(&cfg); e != nil {
-				errWrite(w, 400, fmt.Errorf("la red enviada no es válida. revisá los campos e intentá de nuevo."))
+			if e := read(&cfg); e != nil || cfg == nil {
+				if errors.Is(e, errBodyTooLarge) {
+					errWrite(w, http.StatusRequestEntityTooLarge, e)
+					return
+				}
+				errWrite(w, 400, fmt.Errorf("La red enviada no es válida. Revisá los campos e intentá de nuevo."))
 				return
 			}
 			if e := current.SetNetwork(r.Context(), cfg); e != nil {
@@ -361,7 +438,7 @@ func NewHandlerWithOptions(options HandlerOptions) http.Handler {
 			return
 		case r.URL.Path == "/api/export" && r.Method == http.MethodGet:
 			if current == nil {
-				errWrite(w, 409, fmt.Errorf("no hay un equipo conectado. conectá primero una Century."))
+				errWrite(w, 409, fmt.Errorf("No hay un equipo conectado. Conectá primero una Century."))
 				return
 			}
 			b, e := current.Export()
@@ -374,10 +451,18 @@ func NewHandlerWithOptions(options HandlerOptions) http.Handler {
 			return
 		case r.URL.Path == "/api/import" && r.Method == http.MethodPost:
 			if current == nil {
-				errWrite(w, 409, fmt.Errorf("no hay un equipo conectado. conectá primero una Century."))
+				errWrite(w, 409, fmt.Errorf("No hay un equipo conectado. Conectá primero una Century."))
 				return
 			}
-			b, _ := io.ReadAll(io.LimitReader(r.Body, 2<<20))
+			b, readErr := readBody()
+			if readErr != nil {
+				if errors.Is(readErr, errBodyTooLarge) {
+					errWrite(w, http.StatusRequestEntityTooLarge, readErr)
+					return
+				}
+				errWrite(w, 400, readErr)
+				return
+			}
 			v, e := current.Import(r.Context(), b, r.URL.Query().Get("apply") == "1")
 			if e != nil {
 				errWrite(w, 400, e)
@@ -391,24 +476,28 @@ func NewHandlerWithOptions(options HandlerOptions) http.Handler {
 					var q struct {
 						IP string `json:"ip"`
 					}
-					payload, readErr := io.ReadAll(io.LimitReader(r.Body, 2<<20))
+					payload, readErr := readBody()
 					if readErr != nil {
+						if errors.Is(readErr, errBodyTooLarge) {
+							errWrite(w, http.StatusRequestEntityTooLarge, readErr)
+							return
+						}
 						errWrite(w, http.StatusBadRequest, readErr)
 						return
 					}
 					if len(strings.TrimSpace(string(payload))) > 0 {
 						if jsonErr := json.Unmarshal(payload, &q); jsonErr != nil {
-							errWrite(w, http.StatusBadRequest, fmt.Errorf("el cuerpo del reinicio no es válido"))
+							errWrite(w, http.StatusBadRequest, fmt.Errorf("El cuerpo del reinicio no es válido."))
 							return
 						}
 					}
 					q.IP = strings.TrimSpace(q.IP)
 					if q.IP == "" {
-						errWrite(w, http.StatusConflict, fmt.Errorf("no hay un equipo conectado. conectá primero una Century."))
+						errWrite(w, http.StatusConflict, fmt.Errorf("No hay un equipo conectado. Conectá primero una Century."))
 						return
 					}
 					if _, parseErr := netip.ParseAddr(q.IP); parseErr != nil {
-						errWrite(w, http.StatusBadRequest, fmt.Errorf("la IP del reinicio no es válida"))
+						errWrite(w, http.StatusBadRequest, fmt.Errorf("La IP del reinicio no es válida."))
 						return
 					}
 					if restartErr := options.RestartADB(r.Context(), q.IP); restartErr != nil {
@@ -418,7 +507,7 @@ func NewHandlerWithOptions(options HandlerOptions) http.Handler {
 					write(w, map[string]any{"ok": true, "ip": q.IP})
 					return
 				}
-				errWrite(w, 409, fmt.Errorf("no hay un equipo conectado. conectá primero una Century."))
+				errWrite(w, 409, fmt.Errorf("No hay un equipo conectado. Conectá primero una Century."))
 				return
 			}
 			var e error
@@ -431,14 +520,18 @@ func NewHandlerWithOptions(options HandlerOptions) http.Handler {
 				var body struct {
 					ForceBeep bool `json:"force_beep"`
 				}
-				payload, readErr := io.ReadAll(io.LimitReader(r.Body, 2<<20))
+				payload, readErr := readBody()
 				if readErr != nil {
+					if errors.Is(readErr, errBodyTooLarge) {
+						errWrite(w, http.StatusRequestEntityTooLarge, readErr)
+						return
+					}
 					errWrite(w, http.StatusBadRequest, readErr)
 					return
 				}
 				if len(strings.TrimSpace(string(payload))) > 0 {
 					if jsonErr := json.Unmarshal(payload, &body); jsonErr != nil {
-						errWrite(w, http.StatusBadRequest, fmt.Errorf("el cuerpo de la prueba de alarma no es válido"))
+						errWrite(w, http.StatusBadRequest, fmt.Errorf("El cuerpo de la prueba de alarma no es válido."))
 						return
 					}
 				}

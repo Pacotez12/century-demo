@@ -24,6 +24,7 @@ import {
   alarmTestSuccessKey,
   isCmStuckError,
   shouldShowDevicesClockWarning,
+  validateNumberValue,
 } from './logic.js';
 
 const state = {
@@ -169,12 +170,31 @@ function escapeHtml(s) {
   return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+function checkNumInput(el, opts = {}) {
+  const res = validateNumberValue(el.value, opts);
+  el.classList.toggle('invalid', !res.ok);
+  el.setAttribute('aria-invalid', String(!res.ok));
+  if (!res.ok) {
+    const msg = res.reason === 'empty'
+      ? t(state.lang, 'err_num_empty')
+      : opts.customErr
+        ? t(state.lang, opts.customErr)
+        : t(state.lang, 'err_num_range', { min: opts.min ?? '-', max: opts.max ?? '-' });
+    setBanner('err', msg);
+    el.focus();
+  }
+  return res;
+}
+
 function openModal({ title, body, expectedToken = null, onConfirm }) {
   const bd = $('modalBackdrop');
+  const prevFocus = document.activeElement;
   $('modalTitle').textContent = title;
   $('modalBody').textContent = body;
   const inp = $('modalInput');
   const err = $('modalErr');
+  const cancelBtn = $('modalCancel');
+  const confirmBtn = $('modalConfirm');
   err.style.display = 'none';
   if (expectedToken !== null) {
     inp.style.display = '';
@@ -183,16 +203,43 @@ function openModal({ title, body, expectedToken = null, onConfirm }) {
   } else {
     inp.style.display = 'none';
   }
+  const focusables = () => (expectedToken !== null ? [inp, cancelBtn, confirmBtn] : [cancelBtn, confirmBtn]);
+  const closeModal = () => {
+    bd.classList.remove('on');
+    document.removeEventListener('keydown', onKeyDown, true);
+    if (prevFocus && typeof prevFocus.focus === 'function') prevFocus.focus();
+  };
+  const onKeyDown = (ev) => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      closeModal();
+      return;
+    }
+    if (ev.key === 'Tab') {
+      const items = focusables();
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (ev.shiftKey && document.activeElement === first) {
+        ev.preventDefault();
+        last.focus();
+      } else if (!ev.shiftKey && document.activeElement === last) {
+        ev.preventDefault();
+        first.focus();
+      }
+    }
+  };
   bd.classList.add('on');
+  document.addEventListener('keydown', onKeyDown, true);
   if (expectedToken !== null) inp.focus();
-  $('modalCancel').onclick = () => bd.classList.remove('on');
-  $('modalConfirm').onclick = async () => {
+  else cancelBtn.focus();
+  cancelBtn.onclick = closeModal;
+  confirmBtn.onclick = async () => {
     if (expectedToken !== null && !isConfirmMatch(inp.value, expectedToken)) {
       err.textContent = t(state.lang, 'confirm_mismatch');
       err.style.display = 'inline-flex';
       return;
     }
-    bd.classList.remove('on');
+    closeModal();
     await onConfirm();
   };
 }
@@ -376,7 +423,11 @@ $('btnDevSyncClock').onclick = async () => {
   }
 };
 
-$('btnManualConnect').onclick = () => connectTo($('manualIp').value, $('manualPort').value);
+$('btnManualConnect').onclick = () => {
+  const portVal = checkNumInput($('manualPort'), { min: 1, max: 65535, integer: true });
+  if (!portVal.ok) return;
+  connectTo($('manualIp').value, portVal.value);
+};
 $('btnDisconnect').onclick = async () => {
   stopInventoryPolling();
   clearStuckCountdown();
@@ -476,8 +527,10 @@ $('btnInvToggle').onclick = async () => {
   }
 };
 $('btnInvClear').onclick = async () => {
+  if (!state.connected) return setBanner('err', t(state.lang, 'need_connection'));
   try { await api('/api/inventory', { method: 'DELETE' }); } catch (e) {
     if (e.status === 404) return setBanner('info', t(state.lang, 'inv_unavailable'));
+    return setBanner('err', e.message);
   }
   state.invRows = [];
   renderInventory();
@@ -505,7 +558,7 @@ function renderAntennas() {
       <td>${i + 1}</td>
       <td><button type="button" class="sw ${a.enabled ? 'on' : ''}" data-ant-sw="${i}"></button></td>
       <td><input type="number" step="0.5" min="0" max="33" value="${tenthsToDbm(a.power_tenths)}" data-ant-pwr="${i}" style="width:90px"></td>
-      <td><input type="number" min="0" value="${a.dwell_ms ?? 1000}" data-ant-dwell="${i}" style="width:100px"></td>
+      <td><input type="number" min="1" max="65535" step="1" value="${a.dwell_ms ?? 1000}" data-ant-dwell="${i}" style="width:100px"></td>
     `;
     body.appendChild(tr);
   }
@@ -533,21 +586,27 @@ $('btnAntApply').onclick = async () => {
   if (!state.connected) return setBanner('err', t(state.lang, 'need_connection'));
   clearBanner();
   const orig = state.config.antennas || [];
-  const edited = orig.map((a, i) => {
+  const edited = [];
+  for (let i = 0; i < orig.length; i++) {
+    const a = orig[i];
     const sw = document.querySelector(`[data-ant-sw="${i}"]`);
     const pwr = document.querySelector(`[data-ant-pwr="${i}"]`);
     const dwell = document.querySelector(`[data-ant-dwell="${i}"]`);
-    if (!sw) return { ...a };
-    return {
+    if (!sw) {
+      edited.push({ ...a });
+      continue;
+    }
+    const pwrCheck = checkNumInput(pwr, { min: 0, max: 33, customErr: 'ant_err_power_range' });
+    if (!pwrCheck.ok) return;
+    const dwellCheck = checkNumInput(dwell, { min: 1, max: 65535, integer: true, customErr: 'ant_err_dwell_range' });
+    if (!dwellCheck.ok) return;
+    edited.push({
       enabled: getSw(sw),
-      power_tenths: dbmToTenths(pwr.value),
-      dwell_ms: Number(dwell.value) || 0,
-    };
-  });
-  if (!hasEnabledAntenna(edited)) return setBanner('err', t(state.lang, 'ant_err_none_enabled'));
-  if (edited.some((a) => a.power_tenths < 0 || a.power_tenths > 330)) {
-    return setBanner('err', t(state.lang, 'ant_err_power_range'));
+      power_tenths: dbmToTenths(pwrCheck.value),
+      dwell_ms: dwellCheck.value,
+    });
   }
+  if (!hasEnabledAntenna(edited)) return setBanner('err', t(state.lang, 'ant_err_none_enabled'));
   const diff = diffGroupFields('antennas', orig, edited);
   if (!Object.keys(diff).length) return setBanner('info', t(state.lang, 'no_changes'));
   await applyGroup('antennas', diff, 'res_antennas');
@@ -570,6 +629,10 @@ $('btnRfApply').onclick = async () => {
   if (!state.connected) return setBanner('err', t(state.lang, 'need_connection'));
   clearBanner();
   const orig = state.config.rf || {};
+  const rssiVal = checkNumInput($('rf_rssi_threshold'), { min: -120, max: 0 });
+  if (!rssiVal.ok) return;
+  const targetStateVal = checkNumInput($('rf_target_state'), { min: 0, integer: true });
+  if (!targetStateVal.ok) return;
   const edited = {
     rfid: {
       ...(orig.rfid || {}),
@@ -577,11 +640,11 @@ $('btnRfApply').onclick = async () => {
       inventory_mode: Number($('rf_inventory_mode').value),
       session_value: Number($('rf_session_value').value),
       target_value: Number($('rf_target_value').value),
-      target_state: Number($('rf_target_state').value),
+      target_state: targetStateVal.value,
     },
     rssi_filter: {
       enabled: getSw($('rf_rssi_enabled')),
-      threshold: dbmToRssiThreshold($('rf_rssi_threshold').value),
+      threshold: dbmToRssiThreshold(rssiVal.value),
     },
   };
   const diff = diffGroupFields('rf', orig, edited);
@@ -594,16 +657,24 @@ $('btnOpApply').onclick = async () => {
   if (!state.connected) return setBanner('err', t(state.lang, 'need_connection'));
   clearBanner();
   const orig = state.config.operation || {};
+  const matchVal = checkNumInput($('op_match_list_type'), { min: 0, integer: true });
+  if (!matchVal.ok) return;
+  const cmpVal = checkNumInput($('op_alarm_compare'), { min: 0, integer: true });
+  if (!cmpVal.ok) return;
+  const unitVal = checkNumInput($('op_alarm_unit'), { min: 0, integer: true });
+  if (!unitVal.ok) return;
+  const hbVal = checkNumInput($('op_heartbeat_interval'), { min: 1, max: 86400, integer: true });
+  if (!hbVal.ok) return;
   const edited = {
     ...orig,
     work_mode: Number($('op_work_mode').value),
     infrared_relay_mode: Number($('op_infrared_relay_mode').value),
     standalone: getSw($('op_standalone')) ? 1 : 0,
     union_alarm_mode: getSw($('op_union_alarm_mode')) ? 1 : 0,
-    match_list_type: Number($('op_match_list_type').value),
-    alarm_compare: Number($('op_alarm_compare').value),
-    alarm_unit: Number($('op_alarm_unit').value),
-    heartbeat_interval: Number($('op_heartbeat_interval').value),
+    match_list_type: matchVal.value,
+    alarm_compare: cmpVal.value,
+    alarm_unit: unitVal.value,
+    heartbeat_interval: hbVal.value,
   };
   const diff = diffGroupFields('operation', orig, edited);
   if (!Object.keys(diff).length) return setBanner('info', t(state.lang, 'no_changes'));
@@ -651,19 +722,27 @@ $('btnSndApply').onclick = async () => {
   if (!state.connected) return setBanner('err', t(state.lang, 'need_connection'));
   clearBanner();
   const origSnd = state.config.sound || {};
+  const activeTickVal = checkNumInput($('snd_active_tick'), { min: 0, integer: true });
+  if (!activeTickVal.ok) return;
+  const activeTimeVal = checkNumInput($('snd_active_time'), { min: 0, integer: true });
+  if (!activeTimeVal.ok) return;
+  const stopTickVal = checkNumInput($('snd_stop_tick'), { min: 0, integer: true });
+  if (!stopTickVal.ok) return;
+  const defAlarmVal = checkNumInput($('snd_default_alarm'), { min: 0, integer: true });
+  if (!defAlarmVal.ok) return;
   const editedSnd = {
     ...origSnd,
     beep: {
       mode: Number($('snd_beep_mode').value),
-      active_tick: Number($('snd_active_tick').value),
-      active_time: Number($('snd_active_time').value),
-      stop_tick: Number($('snd_stop_tick').value),
+      active_tick: activeTickVal.value,
+      active_time: activeTimeVal.value,
+      stop_tick: stopTickVal.value,
     },
     volume: Number($('snd_volume').value),
   };
   const diffSnd = diffGroupFields('sound', origSnd, editedSnd);
   const origOp = state.config.operation || {};
-  const defAlarm = Number($('snd_default_alarm').value);
+  const defAlarm = defAlarmVal.value;
   const diffOp = origOp.security_default_alarm !== defAlarm ? { security_default_alarm: defAlarm } : {};
   if (!Object.keys(diffSnd).length && !Object.keys(diffOp).length) {
     return setBanner('info', t(state.lang, 'no_changes'));
@@ -745,10 +824,12 @@ $('btnLstApply').onclick = async () => {
   };
   const diffLst = diffGroupFields('lists', origLst, editedLst);
   const origOp = state.config.operation || {};
+  const durVal = checkNumInput($('lst_duration'), { min: 0, integer: true });
+  if (!durVal.ok) return;
   const editedOp = {
     ...origOp,
     check_whitelist_enable: getSw($('lst_check_enable')),
-    whitelist_duration: Number($('lst_duration').value),
+    whitelist_duration: durVal.value,
   };
   const diffOp = diffGroupFields('operation', origOp, editedOp);
   if (!Object.keys(diffLst).length && !Object.keys(diffOp).length) {
@@ -1050,5 +1131,15 @@ $('btnLangEn').onclick = () => { state.lang = 'en'; applyI18n(); };
   try {
     const h = await api('/api/health');
     if (h && h.version) $('appVer').textContent = h.version;
+    if (h && h.connected) {
+      const cfg = await api('/api/config');
+      state.connected = true;
+      state.ip = h.ip || (cfg.network && cfg.network.ip) || '';
+      state.config = cfg;
+      populateAllForms();
+      renderConnStatus();
+      renderDiscover();
+      renderDevClockWarning();
+    }
   } catch {}
 })();

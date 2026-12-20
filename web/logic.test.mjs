@@ -25,6 +25,7 @@ import {
   alarmTestSuccessKey,
   isCmStuckError,
   shouldShowDevicesClockWarning,
+  validateNumberValue,
 } from './logic.js';
 
 test('tenthsToDbm converts tenths of dBm to dBm with one decimal', () => {
@@ -221,4 +222,16 @@ test('shouldShowDevicesClockWarning checks device.clock.difference_seconds > 60'
   assert.equal(shouldShowDevicesClockWarning({ device: { clock: { difference_seconds: 0 } } }), false);
   assert.equal(shouldShowDevicesClockWarning({ device: {} }), false);
   assert.equal(shouldShowDevicesClockWarning(null), false);
+});
+
+test('validateNumberValue rejects empty, non-numeric, non-integer, and out-of-range values', () => {
+  assert.deepEqual(validateNumberValue('', { min: 1, max: 65535, integer: true }), { ok: false, reason: 'empty' });
+  assert.deepEqual(validateNumberValue('   ', { min: 0 }), { ok: false, reason: 'empty' });
+  assert.deepEqual(validateNumberValue('abc', { min: 0 }), { ok: false, reason: 'range' });
+  assert.deepEqual(validateNumberValue('12.5', { min: 1, max: 65535, integer: true }), { ok: false, reason: 'range' });
+  assert.deepEqual(validateNumberValue('0', { min: 1, max: 65535, integer: true }), { ok: false, reason: 'range' });
+  assert.deepEqual(validateNumberValue('70000', { min: 1, max: 65535, integer: true }), { ok: false, reason: 'range' });
+  assert.deepEqual(validateNumberValue('33.5', { min: 0, max: 33 }), { ok: false, reason: 'range' });
+  assert.deepEqual(validateNumberValue('23.5', { min: 0, max: 33 }), { ok: true, value: 23.5 });
+  assert.deepEqual(validateNumberValue('1000', { min: 1, max: 65535, integer: true }), { ok: true, value: 1000 });
 });

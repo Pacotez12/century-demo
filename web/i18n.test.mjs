@@ -74,6 +74,13 @@ test('i18n includes cm_stuck restart and devices clock warning keys in es and en
   assert.equal(DICT.es.dev_sync_clock_btn, 'Poner en hora');
 });
 
+test('i18n includes numeric validation keys in es and en', () => {
+  for (const key of ['err_num_empty', 'err_num_range', 'err_num_integer', 'ant_err_dwell_range']) {
+    assert.ok(DICT.es[key], `missing es.${key}`);
+    assert.ok(DICT.en[key], `missing en.${key}`);
+  }
+});
+
 test('index.html loads app.js as module without inline script code or external URLs', () => {
   const html = fs.readFileSync(new URL('./index.html', import.meta.url), 'utf8');
   assert.ok(!/https?:\/\//i.test(html), 'index.html must not reference external URLs or CDNs');

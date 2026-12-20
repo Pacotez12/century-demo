@@ -213,3 +213,14 @@ export function shouldShowDevicesClockWarning(config) {
   const diff = config && config.device && config.device.clock && config.device.clock.difference_seconds;
   return Number(diff) > 60;
 }
+
+export function validateNumberValue(raw, { min, max, integer = false } = {}) {
+  const s = String(raw ?? '').trim();
+  if (!s) return { ok: false, reason: 'empty' };
+  const n = Number(s.replace(',', '.'));
+  if (!Number.isFinite(n)) return { ok: false, reason: 'range' };
+  if (integer && !Number.isInteger(n)) return { ok: false, reason: 'range' };
+  if (min !== undefined && n < min) return { ok: false, reason: 'range' };
+  if (max !== undefined && n > max) return { ok: false, reason: 'range' };
+  return { ok: true, value: n };
+}
