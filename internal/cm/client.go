@@ -18,6 +18,7 @@ type Client struct {
 	callback  ReportCallbackWithRSSI
 	active    bool
 	closed    bool
+	stopCh    chan struct{}
 	lastDial  time.Time
 }
 
@@ -34,24 +35,38 @@ func NewClient(address string, timeout time.Duration) *Client {
 	if timeout <= 0 {
 		timeout = 5 * time.Second
 	}
-	return &Client{address: address, timeout: timeout}
+	return &Client{address: address, timeout: timeout, stopCh: make(chan struct{})}
 }
 
 func (c *Client) Close() error {
+	c.stateMu.Lock()
+	if !c.closed {
+		c.closed = true
+		close(c.stopCh)
+	}
+	active := c.active
+	conn := c.conn
+	c.stateMu.Unlock()
+
+	if conn != nil {
+		// Acota cualquier lectura/escritura en curso para que Close no espere más de ~1 s.
+		_ = conn.SetDeadline(time.Now().Add(800 * time.Millisecond))
+	}
+
 	c.requestMu.Lock()
 	defer c.requestMu.Unlock()
-	c.stateMu.Lock()
-	c.closed = true
-	active := c.active
-	c.stateMu.Unlock()
 	var stopErr error
-	if active {
-		_, stopErr = c.requestLocked(0x2b, []byte{0}, c.timeout)
-		c.stateMu.Lock()
-		c.active = false
-		c.callback = nil
-		c.stateMu.Unlock()
+	if active && c.conn != nil {
+		stopTimeout := c.timeout
+		if stopTimeout > 800*time.Millisecond {
+			stopTimeout = 800 * time.Millisecond
+		}
+		_, stopErr = c.requestLocked(0x2b, []byte{0}, stopTimeout)
 	}
+	c.stateMu.Lock()
+	c.active = false
+	c.callback = nil
+	c.stateMu.Unlock()
 	closeErr := c.closeLocked()
 	return errors.Join(stopErr, closeErr)
 }
@@ -342,6 +357,7 @@ func (c *Client) requestLocked(opcode byte, payload []byte, timeout time.Duratio
 		return result.response, result.err
 	case <-timer.C:
 		c.clearPending(pending)
+		_ = conn.SetReadDeadline(time.Now())
 		return Response{}, fmt.Errorf("cm: timeout esperando respuesta 0x%02x", opcode)
 	}
 }
@@ -373,8 +389,26 @@ func (c *Client) setInactive() {
 
 func (c *Client) readLoop(conn net.Conn) {
 	for {
-		response, err := readFrame(conn)
+		c.stateMu.Lock()
+		// sin pedido pendiente la conexión puede quedar ociosa sin límite: cerrarla obligaría a
+		// redial y el equipo se traba con reconexiones seguidas. requestLocked corta la espera
+		// con su propio temporizador cuando hay pedido.
+		headerTimeout := c.timeout
+		if c.pending == nil {
+			headerTimeout = 0
+		}
+		c.stateMu.Unlock()
+		response, err := readFrameWithDeadlines(conn, headerTimeout, c.timeout)
 		if err != nil {
+			var netErr net.Error
+			if errors.As(err, &netErr) && netErr.Timeout() {
+				c.stateMu.Lock()
+				idleInventory := c.conn == conn && c.active && !c.closed && c.pending == nil
+				c.stateMu.Unlock()
+				if idleInventory {
+					continue
+				}
+			}
 			reconnect := false
 			c.stateMu.Lock()
 			if c.conn == conn {
@@ -415,18 +449,35 @@ func (c *Client) readLoop(conn net.Conn) {
 }
 
 func (c *Client) reconnectInventory() {
-	time.Sleep(10 * time.Millisecond)
-	c.requestMu.Lock()
-	defer c.requestMu.Unlock()
 	c.stateMu.Lock()
 	active := c.active && !c.closed && c.conn == nil
 	wait := 5*time.Second - time.Since(c.lastDial)
+	stopCh := c.stopCh
 	c.stateMu.Unlock()
 	if !active {
 		return
 	}
-	if wait > 0 {
-		time.Sleep(wait)
+	if wait < 10*time.Millisecond {
+		wait = 10 * time.Millisecond
+	}
+	// Espera sin retener requestMu para no bloquear Close/Disconnect/Start.
+	timer := time.NewTimer(wait)
+	select {
+	case <-stopCh:
+		if !timer.Stop() {
+			<-timer.C
+		}
+		return
+	case <-timer.C:
+	}
+
+	c.requestMu.Lock()
+	defer c.requestMu.Unlock()
+	c.stateMu.Lock()
+	active = c.active && !c.closed && c.conn == nil
+	c.stateMu.Unlock()
+	if !active {
+		return
 	}
 	if err := c.connectLocked(); err != nil {
 		return

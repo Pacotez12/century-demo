@@ -124,10 +124,23 @@ func DecodeClock(payload []byte, location *time.Location) (time.Time, error) {
 	if len(payload) != 6 {
 		return time.Time{}, fmt.Errorf("cm: reloj: se esperaban 6 bytes, llegaron %d", len(payload))
 	}
+	year := 2000 + int(payload[0])
+	month := int(payload[1])
+	day := int(payload[2])
+	hour := int(payload[3])
+	minute := int(payload[4])
+	second := int(payload[5])
+	if month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59 {
+		return time.Time{}, fmt.Errorf("cm: reloj: fecha u hora inválida (%04d-%02d-%02d %02d:%02d:%02d)", year, month, day, hour, minute, second)
+	}
 	if location == nil {
 		location = time.Local
 	}
-	return time.Date(2000+int(payload[0]), time.Month(payload[1]), int(payload[2]), int(payload[3]), int(payload[4]), int(payload[5]), 0, location), nil
+	t := time.Date(year, time.Month(month), day, hour, minute, second, 0, location)
+	if t.Year() != year || int(t.Month()) != month || t.Day() != day || t.Hour() != hour || t.Minute() != minute || t.Second() != second {
+		return time.Time{}, fmt.Errorf("cm: reloj: fecha inválida (%04d-%02d-%02d %02d:%02d:%02d)", year, month, day, hour, minute, second)
+	}
+	return t, nil
 }
 
 func EncodeClock(value time.Time) ([]byte, error) {
@@ -149,6 +162,8 @@ func EncodeStandaloneMode(value StandaloneMode) []byte       { return []byte{byt
 func EncodeMatchListType(value MatchListType) []byte         { return []byte{byte(value)} }
 func EncodeInfraredRelayMode(value InfraredRelayMode) []byte { return []byte{byte(value)} }
 
+// El hardware real Century Ci-S43G (V3.1.19) es asimétrico: SET (0x76) acepta BigEndian
+// y GET (0x56) devuelve LittleEndian (ej. 01 ee 02 = 750). No cambiar sin validar en equipo real.
 func EncodeRSSIFilter(value RSSIFilter) []byte {
 	result := []byte{0, 0, 0}
 	if value.Enabled {

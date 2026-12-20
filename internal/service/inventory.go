@@ -26,6 +26,7 @@ type inventoryKey struct {
 
 type Inventory struct {
 	subscriber inventorySubscriber
+	opMu       sync.Mutex
 	mu         sync.Mutex
 	items      map[inventoryKey]*InventoryItem
 	rssiMax    map[string]float64
@@ -52,6 +53,8 @@ func NewInventoryWithSubscriber(subscriber inventorySubscriber) *Inventory {
 }
 
 func (i *Inventory) Start() error {
+	i.opMu.Lock()
+	defer i.opMu.Unlock()
 	i.mu.Lock()
 	if i.running {
 		i.mu.Unlock()
@@ -61,21 +64,20 @@ func (i *Inventory) Start() error {
 		i.mu.Unlock()
 		return errors.New("inventario sin subscriber configurado")
 	}
-	i.running = true
 	i.mu.Unlock()
 	if err := i.subscriber.StartWithRSSI(i.RecordWithRSSI); err != nil {
-		i.mu.Lock()
-		i.running = false
-		i.mu.Unlock()
 		return err
 	}
 	i.mu.Lock()
+	i.running = true
 	i.paused = false
 	i.mu.Unlock()
 	return nil
 }
 
 func (i *Inventory) Stop() error {
+	i.opMu.Lock()
+	defer i.opMu.Unlock()
 	i.mu.Lock()
 	if !i.running {
 		i.mu.Unlock()

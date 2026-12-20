@@ -12,8 +12,9 @@ import (
 )
 
 const (
-	defaultTimeout = 5 * time.Second
-	basePath       = "/eralink/api/gate"
+	defaultTimeout   = 5 * time.Second
+	maxResponseBytes = 4 << 20
+	basePath         = "/eralink/api/gate"
 )
 
 // APIError indica que el lector respondió con un código distinto de 0.
@@ -42,8 +43,13 @@ func NewClient(ipOrBaseURL string, timeout time.Duration) *Client {
 		timeout = defaultTimeout
 	}
 	return &Client{
-		baseURL:    base,
-		httpClient: &http.Client{Timeout: timeout},
+		baseURL: base,
+		httpClient: &http.Client{
+			Timeout: timeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		},
 	}
 }
 
@@ -77,9 +83,15 @@ func (c *Client) doJSON(ctx context.Context, method, route string, body any, out
 	}
 	defer resp.Body.Close()
 
-	rawResp, err := io.ReadAll(resp.Body)
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return fmt.Errorf("el lector devolvió una redirección HTTP %d en %s; no se siguen redirecciones por seguridad", resp.StatusCode, path)
+	}
+	rawResp, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
 	if err != nil {
 		return fmt.Errorf("error leyendo la respuesta del lector en %s (%v). reintentá la operación", path, err)
+	}
+	if len(rawResp) > maxResponseBytes {
+		return fmt.Errorf("la respuesta del lector en %s supera el límite de %d MB", path, maxResponseBytes>>20)
 	}
 	if resp.StatusCode >= 400 {
 		return fmt.Errorf("el lector respondió HTTP %d en %s. verificá la ruta y la versión del firmware", resp.StatusCode, path)

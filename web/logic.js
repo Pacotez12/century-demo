@@ -100,6 +100,20 @@ export function isConfirmMatch(input, expected) {
   return String(input || '').trim() === String(expected || '').trim();
 }
 
+function csvCell(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return String(value);
+  }
+  let s = String(value ?? '');
+  if (/^[=+\-@\t\r]/.test(s)) {
+    s = "'" + s;
+  }
+  if (/[",\n\r]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
 export function inventoryToCsv(rows) {
   const header = 'EPC,Antena,Lecturas,RSSI,Primera,Ultima';
   const lines = (rows || []).map((r) => [
@@ -109,13 +123,13 @@ export function inventoryToCsv(rows) {
     r.rssi ?? '',
     r.first ?? '',
     r.last ?? '',
-  ].join(','));
+  ].map(csvCell).join(','));
   return [header, ...lines].join('\n');
 }
 
 export function listToCsv(rows) {
   const header = 'EPC,Antena';
-  const lines = (rows || []).map((r) => `${r.epc ?? ''},${r.ant ?? 1}`);
+  const lines = (rows || []).map((r) => `${csvCell(r.epc ?? '')},${csvCell(r.ant ?? 1)}`);
   return [header, ...lines].join('\n');
 }
 

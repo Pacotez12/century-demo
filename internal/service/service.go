@@ -206,10 +206,10 @@ func (s *Service) Connect(ctx context.Context, ip string) (ConnectResult, error)
 		warnings = append(warnings, "ADB no está disponible. Podés continuar, pero la red no quedó respaldada.")
 	}
 	s.config, s.ip = config, ip
-	backupName := ip
+	backupName := sanitizeBackupIP(ip)
 	if network, ok := config["network"].(map[string]any); ok {
 		if mac, ok := network["mac"].(string); ok && strings.TrimSpace(mac) != "" {
-			backupName = mac
+			backupName = sanitizeBackupHex(mac)
 		}
 	}
 	file, err := saveBackup(config, backupName, s.backupDir)
@@ -666,6 +666,27 @@ func validateNetwork(c map[string]any) error {
 	}
 	return nil
 }
+func sanitizeBackupHex(raw string) string {
+	var b strings.Builder
+	for _, r := range raw {
+		if (r >= '0' && r <= '9') || (r >= 'a' && r <= 'f') || (r >= 'A' && r <= 'F') {
+			b.WriteRune(r)
+		}
+	}
+	if b.Len() == 0 {
+		return "desconocido"
+	}
+	return b.String()
+}
+
+func sanitizeBackupIP(raw string) string {
+	addr, err := netip.ParseAddr(strings.TrimSpace(raw))
+	if err != nil {
+		return "desconocido"
+	}
+	return strings.ReplaceAll(addr.String(), ":", "")
+}
+
 func saveBackup(config map[string]any, name, injectedDir string) (string, error) {
 	dir := injectedDir
 	var e error
@@ -679,8 +700,20 @@ func saveBackup(config map[string]any, name, injectedDir string) (string, error)
 	if e = os.MkdirAll(dir, 0700); e != nil {
 		return "", e
 	}
-	name = strings.ReplaceAll(strings.ReplaceAll(name, ":", ""), " ", "") + "-" + time.Now().Format("20060102-150405") + ".json"
-	path := filepath.Join(dir, name)
+	base := filepath.Base(strings.TrimSpace(name))
+	if base == "" || base == "." || base == ".." || base != name {
+		base = "desconocido"
+	}
+	safeName := base + "-" + time.Now().Format("20060102-150405") + ".json"
+	absDir, e := filepath.Abs(dir)
+	if e != nil {
+		return "", e
+	}
+	path := filepath.Join(absDir, safeName)
+	rel, e := filepath.Rel(absDir, path)
+	if e != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
+		return "", errors.New("ruta de respaldo inválida")
+	}
 	b, e := json.MarshalIndent(config, "", "  ")
 	if e == nil {
 		e = os.WriteFile(path, b, 0600)

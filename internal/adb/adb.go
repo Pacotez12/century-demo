@@ -13,8 +13,9 @@ import (
 )
 
 const (
-	adbVersion uint32 = 0x01000000
-	adbMaxData uint32 = 256 * 1024
+	adbVersion          uint32 = 0x01000000
+	adbMaxData          uint32 = 256 * 1024
+	maxShellOutputBytes        = 4 << 20
 
 	cmdCNXN uint32 = 0x4e584e43
 	cmdAUTH uint32 = 0x48545541
@@ -128,6 +129,10 @@ func (c *Conn) Shell(ctx context.Context, cmd string) (string, error) {
 		case cmdWRTE:
 			if pkt.arg1 != localID {
 				continue
+			}
+			if out.Len()+len(pkt.payload) > maxShellOutputBytes {
+				_ = c.writePacket(cmdCLSE, localID, remoteID, nil)
+				return "", fmt.Errorf("adb: la salida del shell supera el límite de %d MB", maxShellOutputBytes>>20)
 			}
 			out.Write(pkt.payload)
 			if err := c.writePacket(cmdOKAY, localID, remoteID, nil); err != nil {

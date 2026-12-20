@@ -29,7 +29,7 @@ func newValidationConnectedHandler(t *testing.T) http.Handler {
 		RestartADB:  func(context.Context, string) error { return nil },
 	})
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/connect", bytes.NewBufferString(`{"ip":"127.0.0.1"}`)))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "http://127.0.0.1:18765/api/connect", bytes.NewBufferString(`{"ip":"127.0.0.1"}`)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("connect failed: %d %s", rec.Code, rec.Body.String())
 	}
@@ -53,7 +53,7 @@ func TestLocalNetworkRejectsInvalidIPAndPrefix(t *testing.T) {
 		`{"iface":"eth0","ip":"192.0.2.1","prefix":-1}`,
 	} {
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/net/local", bytes.NewBufferString(body)))
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "http://127.0.0.1:18765/api/net/local", bytes.NewBufferString(body)))
 		if rec.Code != http.StatusBadRequest || called {
 			t.Fatalf("body=%s status=%d called=%v resp=%s", body, rec.Code, called, rec.Body.String())
 		}
@@ -77,7 +77,7 @@ func TestConnectRejectsInvalidIPAndPort(t *testing.T) {
 		`{"ip":"192.0.2.1","port":70000}`,
 	} {
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/connect", bytes.NewBufferString(body)))
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "http://127.0.0.1:18765/api/connect", bytes.NewBufferString(body)))
 		if rec.Code != http.StatusBadRequest || called {
 			t.Fatalf("body=%s status=%d called=%v resp=%s", body, rec.Code, called, rec.Body.String())
 		}
@@ -104,12 +104,12 @@ func TestConnectSerializesConcurrentRequests(t *testing.T) {
 	first := httptest.NewRecorder()
 	go func() {
 		defer wg.Done()
-		h.ServeHTTP(first, httptest.NewRequest(http.MethodPost, "/api/connect", bytes.NewBufferString(`{"ip":"192.0.2.1"}`)))
+		h.ServeHTTP(first, httptest.NewRequest(http.MethodPost, "http://127.0.0.1:18765/api/connect", bytes.NewBufferString(`{"ip":"192.0.2.1"}`)))
 	}()
 
 	<-entered
 	second := httptest.NewRecorder()
-	h.ServeHTTP(second, httptest.NewRequest(http.MethodPost, "/api/connect", bytes.NewBufferString(`{"ip":"192.0.2.2"}`)))
+	h.ServeHTTP(second, httptest.NewRequest(http.MethodPost, "http://127.0.0.1:18765/api/connect", bytes.NewBufferString(`{"ip":"192.0.2.2"}`)))
 	close(release)
 	wg.Wait()
 
@@ -124,13 +124,13 @@ func TestConnectSerializesConcurrentRequests(t *testing.T) {
 func TestUnknownConfigGroupAndFieldReturn4xx(t *testing.T) {
 	h := newValidationConnectedHandler(t)
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/config/noexiste", bytes.NewBufferString(`{"foo":1}`)))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "http://127.0.0.1:18765/api/config/noexiste", bytes.NewBufferString(`{"foo":1}`)))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown group status=%d body=%s, want 404", rec.Code, rec.Body.String())
 	}
 
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/config/sound", bytes.NewBufferString(`{"campo_falso":123}`)))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "http://127.0.0.1:18765/api/config/sound", bytes.NewBufferString(`{"campo_falso":123}`)))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("unknown field status=%d body=%s, want 400", rec.Code, rec.Body.String())
 	}
@@ -148,7 +148,7 @@ func TestBodyTooLargeReturns413(t *testing.T) {
 		{http.MethodPost, "/api/connect"},
 	} {
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, bytes.NewBufferString(big)))
+		h.ServeHTTP(rec, httptest.NewRequest(tc.method, "http://127.0.0.1:18765"+tc.path, bytes.NewBufferString(big)))
 		if rec.Code != http.StatusRequestEntityTooLarge {
 			t.Fatalf("%s %s status=%d body=%s, want 413", tc.method, tc.path, rec.Code, rec.Body.String())
 		}
@@ -158,7 +158,7 @@ func TestBodyTooLargeReturns413(t *testing.T) {
 func TestNetworkNullReturns400(t *testing.T) {
 	h := newValidationConnectedHandler(t)
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/network", bytes.NewBufferString(`null`)))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "http://127.0.0.1:18765/api/network", bytes.NewBufferString(`null`)))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status=%d body=%s, want 400", rec.Code, rec.Body.String())
 	}
@@ -177,7 +177,7 @@ func TestHealthReportsConnectedState(t *testing.T) {
 		},
 	})
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/health", nil))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:18765/api/health", nil))
 	var before struct {
 		Connected bool   `json:"connected"`
 		IP        string `json:"ip"`
@@ -190,14 +190,14 @@ func TestHealthReportsConnectedState(t *testing.T) {
 	}
 
 	cRec := httptest.NewRecorder()
-	h.ServeHTTP(cRec, httptest.NewRequest(http.MethodPost, "/api/connect", bytes.NewBufferString(`{"ip":"192.0.2.5"}`)))
+	h.ServeHTTP(cRec, httptest.NewRequest(http.MethodPost, "http://127.0.0.1:18765/api/connect", bytes.NewBufferString(`{"ip":"192.0.2.5"}`)))
 	if cRec.Code != http.StatusOK {
 		t.Fatalf("connect failed: %d %s", cRec.Code, cRec.Body.String())
 	}
 	time.Sleep(10 * time.Millisecond)
 
 	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/health", nil))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:18765/api/health", nil))
 	var after struct {
 		Connected bool   `json:"connected"`
 		IP        string `json:"ip"`

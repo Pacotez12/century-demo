@@ -47,7 +47,7 @@ func TestDiscoverRouteEnrichesDevicesAndUsesRecentIPs(t *testing.T) {
 		t.Fatal(err)
 	}
 	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/discover", nil))
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:18765/api/discover", nil))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body=%s", recorder.Code, recorder.Body)
 	}
@@ -74,7 +74,7 @@ func TestConnectRouteStoresAtMostTenRecentIPs(t *testing.T) {
 	})
 	for _, ip := range []string{"1.1.1.1", "1.1.1.2", "1.1.1.3", "1.1.1.4", "1.1.1.5", "1.1.1.6", "1.1.1.7", "1.1.1.8", "1.1.1.9", "1.1.1.10", "1.1.1.11"} {
 		recorder := httptest.NewRecorder()
-		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/connect", bytes.NewBufferString(`{"ip":"`+ip+`"}`)))
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "http://127.0.0.1:18765/api/connect", bytes.NewBufferString(`{"ip":"`+ip+`"}`)))
 		if recorder.Code != http.StatusOK {
 			t.Fatalf("connect %s: status=%d body=%s", ip, recorder.Code, recorder.Body)
 		}
@@ -107,7 +107,7 @@ func TestLocalNetworkRoutesUsePrefix(t *testing.T) {
 	})
 	for _, method := range []string{http.MethodPost, http.MethodDelete} {
 		recorder := httptest.NewRecorder()
-		handler.ServeHTTP(recorder, httptest.NewRequest(method, "/api/net/local", bytes.NewBufferString(`{"iface":"enp2s0","ip":"10.3.0.251","prefix":24}`)))
+		handler.ServeHTTP(recorder, httptest.NewRequest(method, "http://127.0.0.1:18765/api/net/local", bytes.NewBufferString(`{"iface":"enp2s0","ip":"10.3.0.251","prefix":24}`)))
 		if recorder.Code != http.StatusOK {
 			t.Fatalf("%s status=%d body=%s", method, recorder.Code, recorder.Body)
 		}
@@ -118,7 +118,7 @@ func TestLocalNetworkRoutesUsePrefix(t *testing.T) {
 }
 
 func TestHealthReturnsVersion(t *testing.T) {
-	request := httptest.NewRequest(http.MethodGet, "/api/health", nil)
+	request := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:18765/api/health", nil)
 	recorder := httptest.NewRecorder()
 	NewHandler("test-version", []byte("ui")).ServeHTTP(recorder, request)
 
@@ -144,12 +144,12 @@ func TestAlarmRouteReturnsBeepOffConflict(t *testing.T) {
 		return svc, nil
 	})
 	connect := httptest.NewRecorder()
-	handler.ServeHTTP(connect, httptest.NewRequest(http.MethodPost, "/api/connect", bytes.NewBufferString(`{"ip":"10.0.0.8"}`)))
+	handler.ServeHTTP(connect, httptest.NewRequest(http.MethodPost, "http://127.0.0.1:18765/api/connect", bytes.NewBufferString(`{"ip":"10.0.0.8"}`)))
 	if connect.Code != http.StatusOK {
 		t.Fatalf("connect status = %d, body=%s", connect.Code, connect.Body)
 	}
 	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/alarm/test", nil))
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "http://127.0.0.1:18765/api/alarm/test", nil))
 	if recorder.Code != http.StatusConflict {
 		t.Fatalf("status = %d, body=%s", recorder.Code, recorder.Body)
 	}
@@ -172,7 +172,7 @@ func TestConnectReportsKnownStuckPortWhenHeartbeatIsHealthy(t *testing.T) {
 	})
 
 	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/connect", bytes.NewBufferString(`{"ip":"10.0.0.8"}`)))
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "http://127.0.0.1:18765/api/connect", bytes.NewBufferString(`{"ip":"10.0.0.8"}`)))
 
 	if recorder.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, body=%s", recorder.Code, recorder.Body)
@@ -198,7 +198,7 @@ func TestRestartRouteUsesDirectADBWhenNoDeviceIsConnected(t *testing.T) {
 	})
 
 	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/device/restart", bytes.NewBufferString(`{"ip":"10.0.0.8"}`)))
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "http://127.0.0.1:18765/api/device/restart", bytes.NewBufferString(`{"ip":"10.0.0.8"}`)))
 
 	if recorder.Code != http.StatusOK || gotIP != "10.0.0.8" {
 		t.Fatalf("status=%d body=%s ip=%q", recorder.Code, recorder.Body, gotIP)
@@ -217,7 +217,7 @@ func TestRestartRouteRejectsInvalidDirectADBIP(t *testing.T) {
 	})
 
 	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/device/restart", bytes.NewBufferString(`{"ip":"not-an-ip"}`)))
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "http://127.0.0.1:18765/api/device/restart", bytes.NewBufferString(`{"ip":"not-an-ip"}`)))
 
 	if recorder.Code != http.StatusBadRequest || called {
 		t.Fatalf("status=%d body=%s called=%v", recorder.Code, recorder.Body, called)
@@ -225,7 +225,7 @@ func TestRestartRouteRejectsInvalidDirectADBIP(t *testing.T) {
 }
 
 func TestUnknownRouteReturnsJSONError(t *testing.T) {
-	request := httptest.NewRequest(http.MethodGet, "/missing", nil)
+	request := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:18765/missing", nil)
 	recorder := httptest.NewRecorder()
 	NewHandler("dev", []byte("ui")).ServeHTTP(recorder, request)
 
@@ -300,7 +300,7 @@ func TestInventoryRoutesStartListClearAndStop(t *testing.T) {
 
 	call := func(method, path string, body io.Reader) *httptest.ResponseRecorder {
 		recorder := httptest.NewRecorder()
-		handler.ServeHTTP(recorder, httptest.NewRequest(method, path, body))
+		handler.ServeHTTP(recorder, httptest.NewRequest(method, "http://127.0.0.1:18765"+path, body))
 		return recorder
 	}
 	connectBody := bytes.NewBufferString(`{"ip":"127.0.0.1","port":20058}`)
@@ -387,7 +387,7 @@ func TestConnectReportsUnreachableIP(t *testing.T) {
 		},
 	})
 	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/api/connect", bytes.NewBufferString(`{"ip":"10.0.0.9"}`)))
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "http://127.0.0.1:18765/api/connect", bytes.NewBufferString(`{"ip":"10.0.0.9"}`)))
 	var body map[string]string
 	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil || recorder.Code != http.StatusGatewayTimeout || body["code"] != "unreachable" || body["ip"] != "10.0.0.9" {
 		t.Fatalf("status=%d body=%#v err=%v", recorder.Code, body, err)

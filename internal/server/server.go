@@ -16,8 +16,10 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -112,6 +114,21 @@ func NewHandlerWithOptions(options HandlerOptions) http.Handler {
 	}
 	errWrite := func(w http.ResponseWriter, status int, e error) { httpx.WriteError(w, status, e.Error()) }
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		setSecurityHeaders(w)
+		if !isAllowedHost(r.Host) {
+			errWrite(w, http.StatusForbidden, errors.New("Host no permitido. Abrí la demo en http://127.0.0.1 o http://localhost."))
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" && !isAllowedOrigin(origin, r.Host) {
+				errWrite(w, http.StatusForbidden, errors.New("Origen no permitido para esta operación."))
+				return
+			}
+			if sfs := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))); sfs != "" && sfs != "same-origin" && sfs != "none" {
+				errWrite(w, http.StatusForbidden, errors.New("Solicitud cross-site bloqueada por seguridad."))
+				return
+			}
+		}
 		mu.Lock()
 		current := active
 		mu.Unlock()
@@ -625,6 +642,35 @@ func saveRecent(dir, ip string) {
 		_ = os.WriteFile(filepath.Join(dir, "recientes.json"), b, 0600)
 	}
 }
+func setSecurityHeaders(w http.ResponseWriter) {
+	h := w.Header()
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+}
+
+func isAllowedHost(host string) bool {
+	h, portStr, err := net.SplitHostPort(strings.TrimSpace(host))
+	if err != nil {
+		return false
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port < 1 || port > 65535 {
+		return false
+	}
+	hl := strings.ToLower(h)
+	return hl == "127.0.0.1" || hl == "localhost"
+}
+
+func isAllowedOrigin(origin, reqHost string) bool {
+	u, err := url.Parse(origin)
+	if err != nil || u.Scheme != "http" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return false
+	}
+	return isAllowedHost(u.Host) && strings.EqualFold(u.Host, strings.TrimSpace(reqHost))
+}
+
 func CheckPort(address string) PortStatus {
 	listener, e := net.Listen("tcp", address)
 	if e == nil {

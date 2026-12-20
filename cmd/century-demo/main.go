@@ -73,8 +73,13 @@ func main() {
 	}
 	mux.Handle("/", server.NewHandlerWithOptions(opts))
 	static := http.FileServerFS(web.Files)
+	staticSecured := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		static.ServeHTTP(w, r)
+	})
 	for _, name := range []string{"/app.js", "/i18n.js", "/logic.js"} {
-		mux.Handle(name, static)
+		mux.Handle(name, staticSecured)
 	}
 	httpServer := &http.Server{Handler: mux}
 	go func() {

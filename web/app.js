@@ -39,6 +39,7 @@ const state = {
   invRunning: false,
   invPaused: false,
   invTimer: null,
+  invEpoch: 0,
   invRows: [],
   discovered: [],
   searching: false,
@@ -161,13 +162,13 @@ function renderResults(containerId, results) {
       : `<span class="tag bad"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 6 6 18M6 6l12 12"/></svg>${t(state.lang, 'res_fail')}</span>`;
     const req = typeof r.requested === 'object' ? JSON.stringify(r.requested) : String(r.requested ?? '');
     const act = typeof r.actual === 'object' ? JSON.stringify(r.actual) : String(r.actual ?? '');
-    return `<tr><td>${r.field}</td><td class="mono">${escapeHtml(req)}</td><td class="mono">${escapeHtml(act)}</td><td>${okTag}</td></tr>`;
+    return `<tr><td>${escapeHtml(r.field)}</td><td class="mono">${escapeHtml(req)}</td><td class="mono">${escapeHtml(act)}</td><td>${okTag}</td></tr>`;
   }).join('');
   box.innerHTML = `<div class="card"><h3>${t(state.lang, 'res_title')}</h3><table class="res"><thead><tr><th>${t(state.lang, 'res_field')}</th><th>${t(state.lang, 'res_requested')}</th><th>${t(state.lang, 'res_actual')}</th><th>${t(state.lang, 'res_status')}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 function escapeHtml(s) {
-  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 function checkNumInput(el, opts = {}) {
@@ -442,20 +443,23 @@ $('btnDisconnect').onclick = async () => {
 
 // 2. Inventario
 function stopInventoryPolling() {
+  state.invEpoch += 1;
   state.invRunning = false;
   state.invPaused = false;
   if (state.invTimer) { clearInterval(state.invTimer); state.invTimer = null; }
   renderInventory();
 }
 
-async function pollInventory() {
+async function pollInventory(epoch = state.invEpoch) {
   try {
     const res = parseInventoryResponse(await api('/api/inventory'));
+    if (epoch !== state.invEpoch || !state.connected) return;
     state.invRunning = res.running;
     state.invPaused = res.paused;
     state.invRows = res.items;
     renderInventory();
   } catch (e) {
+    if (epoch !== state.invEpoch) return;
     if (e.status === 404) {
       stopInventoryPolling();
       setBanner('info', t(state.lang, 'inv_unavailable'));
@@ -517,11 +521,15 @@ $('btnInvToggle').onclick = async () => {
     return;
   }
   try {
+    const epoch = state.invEpoch;
     await api('/api/inventory/start', { method: 'POST' });
+    if (epoch !== state.invEpoch || !state.connected) return;
     state.invRunning = true;
     $('btnInvToggle').textContent = t(state.lang, 'inv_stop');
-    await pollInventory();
-    state.invTimer = setInterval(pollInventory, 500);
+    await pollInventory(epoch);
+    if (epoch !== state.invEpoch || !state.connected) return;
+    if (state.invTimer) clearInterval(state.invTimer);
+    state.invTimer = setInterval(() => pollInventory(epoch), 500);
   } catch (e) {
     setBanner(e.status === 404 ? 'info' : 'err', e.status === 404 ? t(state.lang, 'inv_unavailable') : e.message);
   }
@@ -557,8 +565,8 @@ function renderAntennas() {
     tr.innerHTML = `
       <td>${i + 1}</td>
       <td><button type="button" class="sw ${a.enabled ? 'on' : ''}" data-ant-sw="${i}"></button></td>
-      <td><input type="number" step="0.5" min="0" max="33" value="${tenthsToDbm(a.power_tenths)}" data-ant-pwr="${i}" style="width:90px"></td>
-      <td><input type="number" min="1" max="65535" step="1" value="${a.dwell_ms ?? 1000}" data-ant-dwell="${i}" style="width:100px"></td>
+      <td><input type="number" step="0.5" min="0" max="33" value="${escapeHtml(tenthsToDbm(a.power_tenths))}" data-ant-pwr="${i}" style="width:90px"></td>
+      <td><input type="number" min="1" max="65535" step="1" value="${escapeHtml(a.dwell_ms ?? 1000)}" data-ant-dwell="${i}" style="width:100px"></td>
     `;
     body.appendChild(tr);
   }

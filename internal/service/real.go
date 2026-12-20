@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/Pacotez12/century-demo/internal/adb"
@@ -39,7 +40,7 @@ func NewReal(ctx context.Context, ip string, port int) (*Service, error) {
 	if adbConn, _ := adb.Dial(adbCtx, net.JoinHostPort(ip, adbPort)); adbConn != nil {
 		adbClient = &realADB{conn: adbConn}
 	}
-	cmAddress := fmt.Sprintf("%s:%d", ip, port)
+	cmAddress := net.JoinHostPort(ip, strconv.Itoa(port))
 	// Una sola conexión CM: el equipo traba su servidor 20058 con varias conexiones.
 	client := cm.NewClient(cmAddress, 0)
 	s := New(&realCM{client: client}, &realGate{client: gateapi.NewClient(ip, 0)}, adbClient)

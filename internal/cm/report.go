@@ -73,13 +73,41 @@ func (s *Subscriber) Stop() error {
 	return s.client.Stop()
 }
 
+const defaultReadTimeout = 5 * time.Second
+
 func readFrame(conn net.Conn) (Response, error) {
+	return readFrameWithTimeout(conn, defaultReadTimeout)
+}
+
+func readFrameWithTimeout(conn net.Conn, timeout time.Duration) (Response, error) {
+	return readFrameWithDeadlines(conn, timeout, timeout)
+}
+
+// readFrameWithDeadlines permite un deadline distinto para la cabecera (p. ej. 0 durante
+// inventario activo en espera) y siempre aplica un deadline estricto al resto del frame
+// para evitar cuelgues por tramas truncadas o longitudes falsas.
+func readFrameWithDeadlines(conn net.Conn, headerTimeout, bodyTimeout time.Duration) (Response, error) {
+	if headerTimeout > 0 {
+		if err := conn.SetReadDeadline(time.Now().Add(headerTimeout)); err != nil {
+			return Response{}, err
+		}
+	} else {
+		if err := conn.SetReadDeadline(time.Time{}); err != nil {
+			return Response{}, err
+		}
+	}
 	header := make([]byte, 6)
 	if _, err := io.ReadFull(conn, header); err != nil {
 		return Response{}, err
 	}
 	if header[0] != 'C' || header[1] != 'M' {
 		return Response{}, ErrInvalidHeader
+	}
+	if bodyTimeout <= 0 {
+		bodyTimeout = defaultReadTimeout
+	}
+	if err := conn.SetReadDeadline(time.Now().Add(bodyTimeout)); err != nil {
+		return Response{}, err
 	}
 	length := int(binary.LittleEndian.Uint16(header[4:6]))
 	rest := make([]byte, length+1)
