@@ -293,6 +293,26 @@ func (s *Service) Update(ctx context.Context, group string, raw json.RawMessage)
 				return UpdateResult{}, fmt.Errorf("El campo %q no es válido para el grupo %q.", k, group)
 			}
 		}
+		if group == "operation" {
+			delete(fields, "work_mode")
+		}
+		if err := validateGroupFields(group, fields); err != nil {
+			return UpdateResult{}, err
+		}
+		if group == "rf" {
+			if rawRFID, ok := fields["rfid"]; ok {
+				fields["rfid"] = stripNestedField(rawRFID, "freq_band")
+			}
+		}
+		if group == "integrations" {
+			if rawCl, ok := fields["cluster_config"]; ok {
+				fields["cluster_config"] = stripNestedField(rawCl, "gate_number")
+			}
+		}
+		if len(fields) == 0 {
+			config := cloneMap(s.config[group].(map[string]any))
+			return UpdateResult{Results: []FieldResult{}, Config: config}, nil
+		}
 		verifyFields = fields
 	}
 	current, _ := s.config[group].(map[string]any)
@@ -368,7 +388,7 @@ func (s *Service) Update(ctx context.Context, group string, raw json.RawMessage)
 		results = append(results, FieldResult{Field: k, Requested: requested, Actual: got, OK: ok, Message: message})
 	}
 	config := cloneMap(actual)
-	if config == nil && group == "antennas" {
+	if actual == nil && group == "antennas" {
 		config = map[string]any{"antennas": actualValue}
 	}
 	return UpdateResult{Results: results, Config: config}, nil
@@ -550,6 +570,8 @@ var readOnlyOnImport = map[string]bool{
 	"sound.relay_alarm": true, "lists.whitelist": true, "lists.blacklist": true,
 	// V3.1.19: POST check_whitelist da 404 y epc_list/work_mode responde código 2 con cualquier cuerpo
 	"operation.check_whitelist": true, "lists.epc_list_work_mode": true,
+	// V3.1.19: campos que el equipo acepta pero no aplica (fijos de fábrica)
+	"operation.work_mode": true,
 }
 
 func (s *Service) Import(ctx context.Context, raw json.RawMessage, apply bool) (ImportResult, error) {
@@ -557,12 +579,106 @@ func (s *Service) Import(ctx context.Context, raw json.RawMessage, apply bool) (
 	if e := json.Unmarshal(raw, &requested); e != nil || requested == nil {
 		return ImportResult{}, errors.New("El archivo no contiene JSON válido. Elegí un respaldo de Century.")
 	}
+	if len(requested) == 0 {
+		return ImportResult{}, errors.New("El archivo está vacío o no contiene configuración de Century.")
+	}
+	if _, hasVer := requested["version"]; hasVer {
+		return ImportResult{}, errors.New("El archivo no tiene el formato esperado de respaldo de Century.")
+	}
+	if _, hasSchema := requested["schema_version"]; hasSchema {
+		return ImportResult{}, errors.New("El archivo no tiene el formato esperado de respaldo de Century.")
+	}
 	current, e := s.Config()
 	if e != nil {
 		return ImportResult{}, e
 	}
+	// Validar los grupos conocidos antes de armar el diff.
+	if antsRaw, hasAnts := requested["antennas"]; hasAnts {
+		b, _ := json.Marshal(antsRaw)
+		var curAnts []map[string]any
+		cb, _ := json.Marshal(current["antennas"])
+		if json.Unmarshal(cb, &curAnts) == nil && len(curAnts) == 8 {
+			if _, err := mergeAntennaPatch(current["antennas"], b); err != nil {
+				return ImportResult{}, fmt.Errorf("Antenas inválidas en la importación: %w", err)
+			}
+		} else if _, isSlice := antsRaw.([]any); isSlice {
+			if err := validateAntennaElements(b); err != nil {
+				return ImportResult{}, fmt.Errorf("Antenas inválidas en la importación: %w", err)
+			}
+		}
+	}
+	for g, v := range requested {
+		if g == "antennas" || g == "network" || knownGroupFields[g] == nil {
+			continue
+		}
+		m, ok := v.(map[string]any)
+		if !ok {
+			continue
+		}
+		rawFields := map[string]json.RawMessage{}
+		for k, fv := range m {
+			if !knownGroupFields[g][k] {
+				continue
+			}
+			fb, _ := json.Marshal(fv)
+			rawFields[k] = fb
+		}
+		if err := validateGroupFields(g, rawFields); err != nil {
+			return ImportResult{}, err
+		}
+	}
+	// Omitir campos fijos de fábrica anidados antes del diff.
+	cleaned := cloneMap(requested)
+	if rf, ok := cleaned["rf"].(map[string]any); ok {
+		rfCopy := cloneMap(rf)
+		if rfid, ok := rf["rfid"].(map[string]any); ok {
+			rfidCopy := cloneMap(rfid)
+			delete(rfidCopy, "freq_band")
+			if len(rfidCopy) == 0 {
+				delete(rfCopy, "rfid")
+			} else {
+				if curRF, ok := current["rf"].(map[string]any); ok {
+					if curRFID, ok := curRF["rfid"].(map[string]any); ok {
+						if fb, exists := curRFID["freq_band"]; exists {
+							rfidCopy["freq_band"] = fb
+						}
+					}
+				}
+				rfCopy["rfid"] = rfidCopy
+			}
+		}
+		if len(rfCopy) == 0 {
+			delete(cleaned, "rf")
+		} else {
+			cleaned["rf"] = rfCopy
+		}
+	}
+	if ig, ok := cleaned["integrations"].(map[string]any); ok {
+		igCopy := cloneMap(ig)
+		if cl, ok := ig["cluster_config"].(map[string]any); ok {
+			clCopy := cloneMap(cl)
+			delete(clCopy, "gate_number")
+			if len(clCopy) == 0 {
+				delete(igCopy, "cluster_config")
+			} else {
+				if curIG, ok := current["integrations"].(map[string]any); ok {
+					if curCL, ok := curIG["cluster_config"].(map[string]any); ok {
+						if gn, exists := curCL["gate_number"]; exists {
+							clCopy["gate_number"] = gn
+						}
+					}
+				}
+				igCopy["cluster_config"] = clCopy
+			}
+		}
+		if len(igCopy) == 0 {
+			delete(cleaned, "integrations")
+		} else {
+			cleaned["integrations"] = igCopy
+		}
+	}
 	diff := []DiffEntry{}
-	for _, d := range diffMaps(current, requested) {
+	for _, d := range diffMaps(current, cleaned) {
 		group := strings.SplitN(d.Field, ".", 2)[0]
 		if group != "antennas" && knownGroupFields[group] == nil {
 			continue
@@ -594,6 +710,128 @@ func (s *Service) Import(ctx context.Context, raw json.RawMessage, apply bool) (
 	}
 	c, _ := s.Config()
 	return ImportResult{Diff: diff, Config: c}, nil
+}
+
+func stripNestedField(raw json.RawMessage, key string) json.RawMessage {
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil || m == nil {
+		return raw
+	}
+	delete(m, key)
+	out, err := json.Marshal(m)
+	if err != nil {
+		return raw
+	}
+	return out
+}
+
+func validateAntennaElements(raw json.RawMessage) error {
+	var patches []map[string]any
+	if err := json.Unmarshal(raw, &patches); err != nil || len(patches) == 0 {
+		return errors.New("las antenas deben enviarse como un array no vacío")
+	}
+	for _, patch := range patches {
+		for key, value := range patch {
+			switch key {
+			case "port":
+				p, ok := value.(float64)
+				if !ok || p < 1 || p > 8 || p != float64(int(p)) {
+					return errors.New("port de antena inválido; debe estar entre 1 y 8")
+				}
+			case "enabled":
+				if _, ok := value.(bool); !ok {
+					return errors.New("El campo enabled de antena debe ser booleano.")
+				}
+			case "power_tenths":
+				n, ok := value.(float64)
+				if !ok || n != float64(int(n)) || n < 0 || n > 330 {
+					return errors.New("La potencia (power_tenths) debe ser un entero entre 0 y 330 (0 a 33 dBm).")
+				}
+			case "dwell_ms":
+				n, ok := value.(float64)
+				if !ok || n != float64(int(n)) || n < 1 || n > 65535 {
+					return errors.New("La permanencia (dwell_ms) debe ser un entero entre 1 y 65535.")
+				}
+			default:
+				return fmt.Errorf("El campo %q no es válido para antenas.", key)
+			}
+		}
+	}
+	return nil
+}
+
+func validateGroupFields(group string, fields map[string]json.RawMessage) error {
+	const maxTextLen = 128
+	checkText := func(label string, raw json.RawMessage) error {
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return fmt.Errorf("El campo %s debe ser texto.", label)
+		}
+		if len(s) > maxTextLen {
+			return fmt.Errorf("El campo %s supera el largo máximo de %d caracteres.", label, maxTextLen)
+		}
+		return nil
+	}
+	checkPort := func(label string, v any, allowZero bool) error {
+		n, ok := v.(float64)
+		if !ok || n != float64(int(n)) {
+			return fmt.Errorf("El campo %s debe ser un puerto entero.", label)
+		}
+		if allowZero && n == 0 {
+			return nil
+		}
+		if n < 1 || n > 65535 {
+			return fmt.Errorf("El campo %s debe estar entre 1 y 65535.", label)
+		}
+		return nil
+	}
+	switch group {
+	case "device":
+		for _, k := range []string{"name", "device_code", "warehouse_code"} {
+			if raw, ok := fields[k]; ok {
+				if err := checkText("device."+k, raw); err != nil {
+					return err
+				}
+			}
+		}
+	case "integrations":
+		for _, section := range []string{"report", "security_epc_config", "backup_security_epc_config"} {
+			if raw, ok := fields[section]; ok {
+				var m map[string]any
+				if err := json.Unmarshal(raw, &m); err != nil || m == nil {
+					continue
+				}
+				enabled := false
+				if en, ok := m["enable"].(float64); ok && en != 0 {
+					enabled = true
+				} else if eb, ok := m["enable"].(bool); ok && eb {
+					enabled = true
+				}
+				if p, ok := m["server_port"]; ok {
+					if err := checkPort(section+".server_port", p, !enabled); err != nil {
+						return err
+					}
+				}
+				if ip, ok := m["server_ip"].(string); ok && len(ip) > maxTextLen {
+					return fmt.Errorf("El campo %s.server_ip supera el largo máximo de %d caracteres.", section, maxTextLen)
+				}
+				if tok, ok := m["auth_token"].(string); ok && len(tok) > maxTextLen {
+					return fmt.Errorf("El campo %s.auth_token supera el largo máximo de %d caracteres.", section, maxTextLen)
+				}
+			}
+		}
+		if raw, ok := fields["cluster_config"]; ok {
+			var m map[string]any
+			if err := json.Unmarshal(raw, &m); err == nil && m != nil {
+				if p, ok := m["listen_port"]; ok {
+					if err := checkPort("cluster_config.listen_port", p, false); err != nil {
+						return err
+					}
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Service) clientsFor(group string, fields map[string]json.RawMessage) map[Client]map[string]json.RawMessage {

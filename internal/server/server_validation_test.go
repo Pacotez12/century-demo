@@ -29,7 +29,7 @@ func newValidationConnectedHandler(t *testing.T) http.Handler {
 		RestartADB:  func(context.Context, string) error { return nil },
 	})
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "http://127.0.0.1:18765/api/connect", bytes.NewBufferString(`{"ip":"127.0.0.1"}`)))
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "http://127.0.0.1:18765/api/connect", bytes.NewBufferString(`{"ip":"192.0.2.1"}`)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("connect failed: %d %s", rec.Code, rec.Body.String())
 	}
@@ -75,6 +75,12 @@ func TestConnectRejectsInvalidIPAndPort(t *testing.T) {
 		`{"ip":"not-an-ip","port":20058}`,
 		`{"ip":"192.0.2.1","port":-1}`,
 		`{"ip":"192.0.2.1","port":70000}`,
+		`{"ip":"0.0.0.0","port":20058}`,
+		`{"ip":"255.255.255.255","port":20058}`,
+		`{"ip":"127.0.0.1","port":20058}`,
+		`{"ip":"::1","port":20058}`,
+		`{"ip":"224.0.0.1","port":20058}`,
+		`{"ip":"ff02::1","port":20058}`,
 	} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "http://127.0.0.1:18765/api/connect", bytes.NewBufferString(body)))
@@ -207,5 +213,31 @@ func TestHealthReportsConnectedState(t *testing.T) {
 	}
 	if !after.Connected || after.IP != "192.0.2.5" {
 		t.Fatalf("expected connected to 192.0.2.5, got %+v", after)
+	}
+}
+
+func TestHealthReportsSimulatedFlagAndFaviconNoContent(t *testing.T) {
+	h := NewHandlerWithOptions(HandlerOptions{
+		Index:     []byte("ui"),
+		Version:   "test",
+		Simulated: true,
+		RecentDir: t.TempDir(),
+	})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:18765/api/health", nil))
+	var res struct {
+		Simulated bool `json:"simulated"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &res); err != nil {
+		t.Fatal(err)
+	}
+	if !res.Simulated {
+		t.Fatalf("expected simulated=true in /api/health, got %+v", res)
+	}
+
+	fav := httptest.NewRecorder()
+	h.ServeHTTP(fav, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:18765/favicon.ico", nil))
+	if fav.Code != http.StatusNoContent {
+		t.Fatalf("expected 204 for /favicon.ico, got %d", fav.Code)
 	}
 }

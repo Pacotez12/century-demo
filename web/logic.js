@@ -238,3 +238,10 @@ export function validateNumberValue(raw, { min, max, integer = false } = {}) {
   if (max !== undefined && n > max) return { ok: false, reason: 'range' };
   return { ok: true, value: n };
 }
+
+export function isNetworkFailure(err) {
+  if (!err || typeof err !== 'object' || err.status != null) return false;
+  const msg = String(err.message || '');
+  return err.name === 'TypeError' && /failed to fetch|load failed|networkerror/i.test(msg)
+    || /networkerror when attempting to fetch/i.test(msg);
+}

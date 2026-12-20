@@ -85,8 +85,8 @@ html, body {
   transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out);
 }
 .lang-seg button.on {
-  background: var(--panel-2);
-  color: var(--tx);
+  background: var(--acc);
+  color: #fff;
 }
 .wrap {
   display: flex;
@@ -197,7 +197,18 @@ input.invalid {
 }
 .f label { display: block; color: var(--mut); margin-bottom: 5px; font-size: 12px; }
 .f input, .f select { width: 100%; }
-input:disabled { opacity: 0.6; cursor: not-allowed; }
+input:disabled, select:disabled { opacity: 0.6; cursor: not-allowed; }
+.sim-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid #5c4314;
+  background: #1f1a10;
+  color: #fcd34d;
+}
+section[data-s="devices"] table td { white-space: normal; }
+section[data-s="devices"] table td.mono { white-space: nowrap; }
 [hidden] { display: none !important; }
 .f .ro {
   display: inline-flex;
@@ -333,6 +344,7 @@ tr:last-child td { border-bottom: 0; }
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8v8M12 8v8M17 8v8"/></svg>
       <span data-i18n="app_title"></span>
       <span class="ver" id="appVer"></span>
+      <span class="sim-badge" id="simBadge" hidden data-i18n="sim_badge"></span>
     </div>
     <span class="sp"></span>
     <span class="conn" id="connStatus">
@@ -463,11 +475,12 @@ tr:last-child td { border-bottom: 0; }
         <div class="card grid">
           <div class="f">
             <label data-i18n="rf_band"></label>
-            <select id="rf_freq_band">
+            <select id="rf_freq_band" disabled>
               <option value="1" data-i18n="rf_band_1"></option>
               <option value="2" data-i18n="rf_band_2"></option>
               <option value="3" data-i18n="rf_band_3"></option>
             </select>
+            <div class="hint" data-i18n="fixed_factory_hint"></div>
           </div>
           <div class="f">
             <label data-i18n="rf_inv_mode"></label>
@@ -496,6 +509,7 @@ tr:last-child td { border-bottom: 0; }
           <div class="f">
             <label data-i18n="rf_target_state"></label>
             <input type="number" min="0" step="1" id="rf_target_state">
+            <div class="hint" data-i18n="raw_value_hint"></div>
           </div>
           <div class="f">
             <label data-i18n="rf_rssi_enabled"></label>
@@ -519,10 +533,11 @@ tr:last-child td { border-bottom: 0; }
         <div class="card grid">
           <div class="f">
             <label data-i18n="op_work_mode"></label>
-            <select id="op_work_mode">
+            <select id="op_work_mode" disabled>
               <option value="0" data-i18n="op_work_auto"></option>
               <option value="1" data-i18n="op_work_ir"></option>
             </select>
+            <div class="hint" data-i18n="fixed_factory_hint"></div>
           </div>
           <div class="f">
             <label data-i18n="op_ir_relay"></label>
@@ -531,6 +546,7 @@ tr:last-child td { border-bottom: 0; }
               <option value="1" data-i18n="op_mode_1"></option>
               <option value="2" data-i18n="op_mode_2"></option>
             </select>
+            <div class="hint" data-i18n="raw_value_hint"></div>
           </div>
           <div class="f">
             <label data-i18n="op_standalone"></label>
@@ -547,14 +563,17 @@ tr:last-child td { border-bottom: 0; }
           <div class="f">
             <label data-i18n="op_match_list"></label>
             <input type="number" min="0" step="1" id="op_match_list_type">
+            <div class="hint" data-i18n="raw_value_hint"></div>
           </div>
           <div class="f">
             <label data-i18n="op_alarm_compare"></label>
             <input type="number" min="0" step="1" id="op_alarm_compare">
+            <div class="hint" data-i18n="raw_value_hint"></div>
           </div>
           <div class="f">
             <label data-i18n="op_alarm_unit"></label>
             <input type="number" min="0" step="1" id="op_alarm_unit">
+            <div class="hint" data-i18n="raw_value_hint"></div>
           </div>
           <div class="f">
             <label data-i18n="op_heartbeat"></label>
@@ -589,6 +608,7 @@ tr:last-child td { border-bottom: 0; }
               <option value="2">2</option>
               <option value="3">3</option>
             </select>
+            <div class="hint" data-i18n="snd_volume_hint"></div>
           </div>
           <div class="f">
             <label data-i18n="snd_active_tick"></label>
@@ -726,9 +746,9 @@ tr:last-child td { border-bottom: 0; }
           <h3 data-i18n="int_cluster_card"></h3>
           <div class="grid">
             <div class="f"><label data-i18n="int_enabled"></label><button type="button" class="sw" id="int_cl_enable"></button></div>
-            <div class="f"><label data-i18n="int_role"></label><input type="number" min="0" step="1" id="int_cl_role"></div>
+            <div class="f"><label data-i18n="int_role"></label><input type="number" min="0" step="1" id="int_cl_role"><div class="hint" data-i18n="raw_value_hint"></div></div>
             <div class="f"><label data-i18n="int_listen_port"></label><input type="number" min="1" max="65535" step="1" id="int_cl_port"></div>
-            <div class="f"><label data-i18n="int_gate_number"></label><input type="number" min="0" step="1" id="int_cl_gate"></div>
+            <div class="f"><label data-i18n="int_gate_number"></label><input type="number" min="0" step="1" id="int_cl_gate" disabled><div class="hint" data-i18n="fixed_factory_hint"></div></div>
           </div>
         </div>
         <div class="card">
@@ -763,7 +783,7 @@ tr:last-child td { border-bottom: 0; }
           <div class="f"><label data-i18n="eq_code"></label><input id="eq_code"></div>
           <div class="f"><label data-i18n="eq_wh_code"></label><input id="eq_wh_code"></div>
           <div class="f"><label data-i18n="eq_version"></label><span class="ro mono" id="eq_version">-</span></div>
-          <div class="f"><label data-i18n="eq_address"></label><span class="ro mono" id="eq_address">-</span></div>
+          <div class="f"><label data-i18n="eq_address"></label><span class="ro mono" id="eq_address">-</span><div class="hint" data-i18n="eq_address_hint"></div></div>
           <div class="f">
             <label data-i18n="eq_clock"></label>
             <div class="row" style="margin:0">
@@ -802,7 +822,7 @@ tr:last-child td { border-bottom: 0; }
         <div class="foot">
           <button type="button" class="btn" id="btnExportCfg" data-i18n="eq_export_cfg"></button>
           <button type="button" class="btn" id="btnImportCfg" data-i18n="eq_import_cfg"></button>
-          <button type="button" class="btn danger" id="btnRestart" data-i18n="eq_restart"></button>
+          <button type="button" class="btn danger" id="btnRestart" style="margin-left:14px" data-i18n="eq_restart"></button>
         </div>
       </section>
     </main>

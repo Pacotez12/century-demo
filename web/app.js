@@ -25,12 +25,14 @@ import {
   isCmStuckError,
   shouldShowDevicesClockWarning,
   validateNumberValue,
+  isNetworkFailure,
 } from './logic.js';
 
 const state = {
   lang: 'es',
   screen: 'devices',
   connected: false,
+  simulated: false,
   ip: '',
   config: null,
   showPorts58: false,
@@ -43,9 +45,11 @@ const state = {
   invRows: [],
   discovered: [],
   searching: false,
+  hasSearched: false,
   stuckTarget: null,
   stuckTimer: null,
   pendingImportRaw: null,
+  syncInFlight: false,
 };
 
 const NAV_ITEMS = [
@@ -71,11 +75,33 @@ function clearBanner() {
   $('globalBanner').className = 'banner';
 }
 
+function markDisconnected() {
+  stopInventoryPolling();
+  clearStuckCountdown();
+  state.connected = false;
+  state.ip = '';
+  state.config = null;
+  renderConnStatus();
+  renderDiscover();
+  renderDevClockWarning();
+}
+
 async function api(path, opts = {}) {
-  const res = await fetch(path, {
-    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
-    ...opts,
-  });
+  let res;
+  try {
+    res = await fetch(path, {
+      headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+      ...opts,
+    });
+  } catch (e) {
+    if (isNetworkFailure(e)) {
+      markDisconnected();
+      const err = new Error(t(state.lang, 'server_down'));
+      err.code = 'server_down';
+      throw err;
+    }
+    throw e;
+  }
   const text = await res.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = null; }
@@ -110,6 +136,9 @@ function applyI18n() {
   });
   $('btnLangEs').classList.toggle('on', state.lang === 'es');
   $('btnLangEn').classList.toggle('on', state.lang === 'en');
+  $('btnLangEs').setAttribute('aria-pressed', String(state.lang === 'es'));
+  $('btnLangEn').setAttribute('aria-pressed', String(state.lang === 'en'));
+  $('simBadge').hidden = !state.simulated;
   renderNav();
   renderConnStatus();
   renderDiscover();
@@ -201,8 +230,16 @@ function openModal({ title, body, expectedToken = null, onConfirm }) {
     inp.style.display = '';
     inp.value = '';
     inp.placeholder = t(state.lang, 'confirm_typed_label', { expected: expectedToken });
+    confirmBtn.disabled = true;
+    inp.oninput = () => {
+      const ok = isConfirmMatch(inp.value, expectedToken);
+      confirmBtn.disabled = !ok;
+      if (ok) err.style.display = 'none';
+    };
   } else {
     inp.style.display = 'none';
+    inp.oninput = null;
+    confirmBtn.disabled = false;
   }
   const focusables = () => (expectedToken !== null ? [inp, cancelBtn, confirmBtn] : [cancelBtn, confirmBtn]);
   const closeModal = () => {
@@ -270,7 +307,8 @@ function renderDiscover() {
     else rows.unshift(connEntry);
   }
   if (!rows.length) {
-    body.innerHTML = `<tr><td colspan="7" class="empty">${t(state.lang, 'dev_hint_empty')}</td></tr>`;
+    const emptyKey = state.hasSearched ? 'dev_hint_empty' : 'dev_hint_before_search';
+    body.innerHTML = `<tr><td colspan="7" class="empty">${t(state.lang, emptyKey)}</td></tr>`;
     return;
   }
   body.innerHTML = rows.map((d, idx) => {
@@ -312,6 +350,7 @@ $('btnSearch').onclick = async () => {
   const btn = $('btnSearch');
   const label = btn.querySelector('span');
   state.searching = true;
+  state.hasSearched = true;
   btn.disabled = true;
   if (label) label.textContent = t(state.lang, 'dev_searching');
   renderDiscover();
@@ -648,7 +687,6 @@ $('btnRfApply').onclick = async () => {
   const edited = {
     rfid: {
       ...(orig.rfid || {}),
-      freq_band: Number($('rf_freq_band').value),
       inventory_mode: Number($('rf_inventory_mode').value),
       session_value: Number($('rf_session_value').value),
       target_value: Number($('rf_target_value').value),
@@ -679,7 +717,6 @@ $('btnOpApply').onclick = async () => {
   if (!hbVal.ok) return;
   const edited = {
     ...orig,
-    work_mode: Number($('op_work_mode').value),
     infrared_relay_mode: Number($('op_infrared_relay_mode').value),
     standalone: getSw($('op_standalone')) ? 1 : 0,
     union_alarm_mode: getSw($('op_union_alarm_mode')) ? 1 : 0,
@@ -855,43 +892,66 @@ $('btnLstApply').onclick = async () => {
 $('btnIntApply').onclick = async () => {
   if (!state.connected) return setBanner('err', t(state.lang, 'need_connection'));
   clearBanner();
+  const repEnabled = getSw($('int_rep_enable'));
+  const repPortVal = checkNumInput($('int_rep_port'), { min: repEnabled ? 1 : 0, max: 65535, integer: true, customErr: repEnabled ? 'int_err_port_required' : undefined });
+  if (!repPortVal.ok) return;
+  const repIntervalVal = checkNumInput($('int_rep_interval'), { min: 1, integer: true });
+  if (!repIntervalVal.ok) return;
+  const repCtVal = checkNumInput($('int_rep_ct'), { min: 0, integer: true });
+  if (!repCtVal.ok) return;
+  const repRtVal = checkNumInput($('int_rep_rt'), { min: 0, integer: true });
+  if (!repRtVal.ok) return;
+  const wmCtVal = checkNumInput($('int_wm_ct'), { min: 0, integer: true });
+  if (!wmCtVal.ok) return;
+  const wmRtVal = checkNumInput($('int_wm_rt'), { min: 0, integer: true });
+  if (!wmRtVal.ok) return;
+  const clRoleVal = checkNumInput($('int_cl_role'), { min: 0, integer: true });
+  if (!clRoleVal.ok) return;
+  const clPortVal = checkNumInput($('int_cl_port'), { min: 1, max: 65535, integer: true });
+  if (!clPortVal.ok) return;
+  const secEnabled = getSw($('int_sec_enable'));
+  const secPortVal = checkNumInput($('int_sec_port'), { min: secEnabled ? 1 : 0, max: 65535, integer: true, customErr: secEnabled ? 'int_err_port_required' : undefined });
+  if (!secPortVal.ok) return;
+  const secbEnabled = getSw($('int_secb_enable'));
+  const secbPortVal = checkNumInput($('int_secb_port'), { min: secbEnabled ? 1 : 0, max: 65535, integer: true, customErr: secbEnabled ? 'int_err_port_required' : undefined });
+  if (!secbPortVal.ok) return;
+
   const orig = state.config.integrations || {};
   const edited = {
     report: {
       ...(orig.report || {}),
-      enable: getSw($('int_rep_enable')) ? 1 : 0,
+      enable: repEnabled ? 1 : 0,
       server_ip: $('int_rep_ip').value.trim(),
-      server_port: Number($('int_rep_port').value),
+      server_port: repPortVal.value,
       auth_token: $('int_rep_token').value,
-      interval: Number($('int_rep_interval').value),
-      connection_timeout: Number($('int_rep_ct').value),
-      read_timeout: Number($('int_rep_rt').value),
+      interval: repIntervalVal.value,
+      connection_timeout: repCtVal.value,
+      read_timeout: repRtVal.value,
     },
     work_mode: {
       ...(orig.work_mode || {}),
       role: Number($('int_wm_role').value),
       master_ip: $('int_wm_master').value.trim(),
-      connection_timeout: Number($('int_wm_ct').value),
-      read_timeout: Number($('int_wm_rt').value),
+      connection_timeout: wmCtVal.value,
+      read_timeout: wmRtVal.value,
     },
     cluster_config: {
       ...(orig.cluster_config || {}),
       enable: getSw($('int_cl_enable')) ? 1 : 0,
-      role: Number($('int_cl_role').value),
-      listen_port: Number($('int_cl_port').value),
-      gate_number: Number($('int_cl_gate').value),
+      role: clRoleVal.value,
+      listen_port: clPortVal.value,
     },
     security_epc_config: {
       ...(orig.security_epc_config || {}),
-      enable: getSw($('int_sec_enable')) ? 1 : 0,
+      enable: secEnabled ? 1 : 0,
       server_ip: $('int_sec_ip').value.trim(),
-      server_port: Number($('int_sec_port').value),
+      server_port: secPortVal.value,
     },
     backup_security_epc_config: {
       ...(orig.backup_security_epc_config || {}),
-      enable: getSw($('int_secb_enable')) ? 1 : 0,
+      enable: secbEnabled ? 1 : 0,
       server_ip: $('int_secb_ip').value.trim(),
-      server_port: Number($('int_secb_port').value),
+      server_port: secbPortVal.value,
     },
   };
   const diff = diffGroupFields('integrations', orig, edited);
@@ -1138,20 +1198,59 @@ $('bannerClose').onclick = clearBanner;
 $('btnLangEs').onclick = () => { state.lang = 'es'; applyI18n(); };
 $('btnLangEn').onclick = () => { state.lang = 'en'; applyI18n(); };
 
-(async () => {
-  applyI18n();
+async function syncFromServer({ silent = true } = {}) {
+  if (state.syncInFlight) return;
+  state.syncInFlight = true;
   try {
     const h = await api('/api/health');
     if (h && h.version) $('appVer').textContent = h.version;
+    state.simulated = Boolean(h && h.simulated);
+    $('simBadge').hidden = !state.simulated;
     if (h && h.connected) {
-      const cfg = await api('/api/config');
-      state.connected = true;
-      state.ip = h.ip || (cfg.network && cfg.network.ip) || '';
-      state.config = cfg;
-      populateAllForms();
-      renderConnStatus();
-      renderDiscover();
-      renderDevClockWarning();
+      if (!state.connected || state.ip !== (h.ip || state.ip)) {
+        const cfg = await api('/api/config');
+        state.connected = true;
+        state.ip = h.ip || (cfg.network && cfg.network.ip) || '';
+        state.config = cfg;
+        populateAllForms();
+        renderConnStatus();
+        renderDiscover();
+        renderDevClockWarning();
+      }
+      // Sincronizar estado de inventario entre pestañas.
+      const inv = parseInventoryResponse(await api('/api/inventory'));
+      state.invRunning = inv.running;
+      state.invPaused = inv.paused;
+      state.invRows = inv.items;
+      renderInventory();
+      if (state.invRunning && !state.invTimer) {
+        const epoch = state.invEpoch;
+        state.invTimer = setInterval(() => pollInventory(epoch), 500);
+      } else if (!state.invRunning && state.invTimer) {
+        clearInterval(state.invTimer);
+        state.invTimer = null;
+      }
+    } else if (state.connected) {
+      markDisconnected();
     }
-  } catch {}
+  } catch (e) {
+    if (!silent && e && e.code === 'server_down') {
+      setBanner('err', e.message);
+    } else if (e && e.code === 'server_down') {
+      setBanner('err', e.message);
+    }
+  } finally {
+    state.syncInFlight = false;
+  }
+}
+
+window.addEventListener('focus', () => { syncFromServer({ silent: true }); });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) syncFromServer({ silent: true });
+});
+
+(async () => {
+  applyI18n();
+  await syncFromServer({ silent: true });
+  setInterval(() => { syncFromServer({ silent: true }); }, 4000);
 })();

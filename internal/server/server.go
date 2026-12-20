@@ -38,6 +38,7 @@ type HandlerOptions struct {
 	RestartADB       func(context.Context, string) error
 	Known            []string
 	RecentDir        string
+	Simulated        bool
 	Shutdown         <-chan struct{}
 }
 
@@ -158,7 +159,11 @@ func NewHandlerWithOptions(options HandlerOptions) http.Handler {
 			if current != nil {
 				ip = current.ConnectedIP()
 			}
-			write(w, map[string]any{"ok": true, "app": "century-demo", "version": options.Version, "connected": current != nil, "ip": ip})
+			write(w, map[string]any{"ok": true, "app": "century-demo", "version": options.Version, "simulated": options.Simulated, "connected": current != nil, "ip": ip})
+			return
+		}
+		if r.URL.Path == "/favicon.ico" {
+			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		if r.URL.Path == "/" {
@@ -317,8 +322,13 @@ func NewHandlerWithOptions(options HandlerOptions) http.Handler {
 				errWrite(w, 400, fmt.Errorf("La IP es obligatoria. Escribí la IP del lector y reintentá."))
 				return
 			}
-			if _, parseErr := netip.ParseAddr(q.IP); parseErr != nil {
+			addr, parseErr := netip.ParseAddr(q.IP)
+			if parseErr != nil {
 				errWrite(w, 400, fmt.Errorf("La IP ingresada no es válida. Revisá la dirección y reintentá."))
+				return
+			}
+			if addr.IsUnspecified() || addr.IsLoopback() || addr.IsMulticast() || addr == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
+				errWrite(w, 400, fmt.Errorf("Esa IP es especial (no corresponde a un lector). Usá la IP real de la Century."))
 				return
 			}
 			if q.Port == 0 {

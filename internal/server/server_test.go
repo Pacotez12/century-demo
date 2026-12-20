@@ -303,7 +303,7 @@ func TestInventoryRoutesStartListClearAndStop(t *testing.T) {
 		handler.ServeHTTP(recorder, httptest.NewRequest(method, "http://127.0.0.1:18765"+path, body))
 		return recorder
 	}
-	connectBody := bytes.NewBufferString(`{"ip":"127.0.0.1","port":20058}`)
+	connectBody := bytes.NewBufferString(`{"ip":"192.0.2.1","port":20058}`)
 	if response := call(http.MethodPost, "/api/connect", connectBody); response.Code != http.StatusOK {
 		t.Fatalf("connect status = %d, body=%s", response.Code, response.Body)
 	}

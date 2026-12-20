@@ -26,6 +26,7 @@ import {
   isCmStuckError,
   shouldShowDevicesClockWarning,
   validateNumberValue,
+  isNetworkFailure,
 } from './logic.js';
 
 test('tenthsToDbm converts tenths of dBm to dBm with one decimal', () => {
@@ -234,4 +235,12 @@ test('validateNumberValue rejects empty, non-numeric, non-integer, and out-of-ra
   assert.deepEqual(validateNumberValue('33.5', { min: 0, max: 33 }), { ok: false, reason: 'range' });
   assert.deepEqual(validateNumberValue('23.5', { min: 0, max: 33 }), { ok: true, value: 23.5 });
   assert.deepEqual(validateNumberValue('1000', { min: 1, max: 65535, integer: true }), { ok: true, value: 1000 });
+});
+
+test('isNetworkFailure detects fetch network errors', () => {
+  assert.equal(isNetworkFailure(new TypeError('Failed to fetch')), true);
+  assert.equal(isNetworkFailure(new TypeError('Load failed')), true);
+  assert.equal(isNetworkFailure(new Error('NetworkError when attempting to fetch resource.')), true);
+  assert.equal(isNetworkFailure({ status: 400, message: 'Bad request' }), false);
+  assert.equal(isNetworkFailure(null), false);
 });

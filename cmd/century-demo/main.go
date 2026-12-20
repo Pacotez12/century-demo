@@ -56,6 +56,7 @@ func main() {
 	opts := server.HandlerOptions{Version: version, Index: web.IndexHTML, Shutdown: shutdown}
 	if *simulado {
 		simDir := filepath.Join(os.TempDir(), "century-demo-sim")
+		opts.Simulated = true
 		opts.RecentDir = "-"
 		opts.Factory = func(_ context.Context, ip string, _ int) (*service.Service, error) {
 			return service.NewSimulated(ip, simDir), nil
